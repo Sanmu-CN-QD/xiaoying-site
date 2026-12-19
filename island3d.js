@@ -451,10 +451,10 @@
       roughness: 1,
       flatShading: true,
     });
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x5da83c, roughness: 1 });
-    for (let i = 0; i < 4; i++) {
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x4fa337, roughness: 1 });
+    for (let i = 0; i < 3; i++) {
       const g = new THREE.Group();
-      const rTop = rr(0.7, 1.1);
+      const rTop = rr(0.55, 0.85);
       const h = rr(1.6, 2.4);
       const rock = new THREE.Mesh(new THREE.ConeGeometry(rTop * 0.92, h, 7, 1), rockMat);
       rock.rotation.x = Math.PI;
@@ -464,7 +464,7 @@
       cap.position.y = 0.06;
       g.add(cap);
       const a = rr(0, 6.283);
-      const rad = rr(9.5, 11.5);
+      const rad = rr(10.5, 13.5);
       g.position.set(Math.cos(a) * rad, rr(-5.2, -1.6), Math.sin(a) * rad);
       g.userData = { baseY: g.position.y, ph: rnd() * 6.28 };
       scene.add(g);
