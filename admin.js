@@ -78,6 +78,8 @@ async function loadTab(tab) {
   box.innerHTML = '<p class="empty">加载中…</p>';
   if (tab === "users") return renderUsers(box);
   if (tab === "islands") return renderIslands(box);
+  if (tab === "reports") return renderReports(box);
+  if (tab === "audit") return renderAudit(box);
   return renderContent(box, tab);
 }
 
@@ -90,6 +92,9 @@ async function renderUsers(box) {
       const badges =
         (u.is_admin ? '<span class="badge admin">管理员</span>' : "") +
         (u.banned ? '<span class="badge banned">已封禁</span>' : "");
+      const banNote = u.banned
+        ? `<div class="muted">原因：${escA(u.banned_reason || "（未填写）")}${u.banned_at ? " · " + fmtDateA(u.banned_at) : ""}</div>`
+        : "";
       const mine = meUser && u.id === meUser.id;
       const actions = mine
         ? '<span class="muted">（当前账号）</span>'
@@ -103,7 +108,7 @@ async function renderUsers(box) {
             !u.is_admin ? `<button class="mini-btn danger" onclick="delUser('${u.id}')">删除</button>` : "",
           ].join("");
       return `<tr>
-        <td>${escA(u.email)}${badges ? "<br/>" + badges : ""}</td>
+        <td>${escA(u.email)}${badges ? "<br/>" + badges : ""}${banNote}</td>
         <td>${u.island_count ? escA(u.island_name) + "（" + escA(u.pet_name) + "）" : '<span class="muted">未建岛</span>'}</td>
         <td>${fmtDateA(u.created_at)}</td>
         <td>${actions}</td>
@@ -192,10 +197,93 @@ async function renderContent(box, kind) {
     '<table><thead><tr><th>零食</th><th>岛屿</th><th>时间</th><th>操作</th></tr></thead><tbody>' + rows + "</tbody></table>";
 }
 
+/* ---------- 举报处理 ---------- */
+async function renderReports(box) {
+  const d = await api("/api/admin/reports");
+  if (!d.reports) return (box.innerHTML = '<p class="empty">' + escA(d.error || "加载失败") + "</p>");
+  if (!d.reports.length) return (box.innerHTML = '<p class="empty">暂无举报。</p>');
+  const rows = d.reports
+    .map((r) => {
+      const status = r.status === "open" ? '<span class="badge banned">待处理</span>'
+        : r.status === "resolved" ? '<span class="badge admin">已处理</span>'
+        : '<span class="muted">已忽略</span>';
+      const acts = r.status === "open"
+        ? `<button class="mini-btn" onclick="handleReport('${r.id}','resolved')">标记已处理</button>` +
+          `<button class="mini-btn" onclick="handleReport('${r.id}','dismissed')">忽略</button>`
+        : '<span class="muted">' + escA(r.handled_by || "") + "</span>";
+      return `<tr>
+        <td>${status}</td>
+        <td class="content-cell"><strong>${escA(r.reason)}</strong><br/><span class="muted">${escA(r.detail || "")}</span></td>
+        <td>${escA(r.reporter_email || "匿名")}</td>
+        <td>${r.island_name ? escA(r.island_name) + "（" + escA(r.pet_name || "") + "）<br/><span class=\"muted\">" + escA(r.owner_email || "") + "</span>" : '<span class="muted">无关联岛屿</span>'}</td>
+        <td>${fmtDateA(r.created_at)}</td>
+        <td>${acts}</td>
+      </tr>`;
+    })
+    .join("");
+  box.innerHTML =
+    '<table><thead><tr><th>状态</th><th>举报内容</th><th>举报人</th><th>涉及岛屿</th><th>时间</th><th>操作</th></tr></thead><tbody>' +
+    rows + "</tbody></table>";
+}
+
+window.handleReport = async function (id, status) {
+  if (!confirm(status === "resolved" ? "标记为已处理？" : "忽略这条举报？")) return;
+  const r = await api("/api/admin/reports/" + encodeURIComponent(id), { method: "PATCH", body: { status } });
+  if (r.ok) {
+    toast(status === "resolved" ? "已标记处理" : "已忽略");
+    loadTab("reports");
+  } else {
+    toast(r.error || "操作失败");
+  }
+};
+
+/* ---------- 审计日志 ---------- */
+const ACTION_LABEL = {
+  set_admin: "设为管理员", revoke_admin: "撤销管理员",
+  ban_user: "封禁用户", unban_user: "解封用户", delete_user: "删除用户",
+  delete_blessings: "删除祈福", delete_memories: "删除回忆",
+  delete_offerings: "删除零食", delete_objects: "删除物品", delete_islands: "删除岛屿",
+  report_resolved: "处理举报", report_dismissed: "忽略举报",
+};
+
+function fmtTimeA(ts) {
+  if (!ts) return "-";
+  const d = new Date(Number(ts));
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+async function renderAudit(box) {
+  const d = await api("/api/admin/audit");
+  if (!d.logs) return (box.innerHTML = '<p class="empty">' + escA(d.error || "加载失败") + "</p>");
+  if (!d.logs.length) return (box.innerHTML = '<p class="empty">还没有管理操作记录。</p>');
+  const rows = d.logs
+    .map(
+      (l) => `<tr>
+        <td>${fmtTimeA(l.created_at)}</td>
+        <td>${escA(l.admin_email)}</td>
+        <td>${escA(ACTION_LABEL[l.action] || l.action)}</td>
+        <td>${escA(l.target_type || "")}${l.target_id ? " · " + escA(String(l.target_id).slice(0, 8)) : ""}</td>
+        <td class="content-cell">${escA(l.detail || "")}</td>
+      </tr>`
+    )
+    .join("");
+  box.innerHTML =
+    '<table><thead><tr><th>时间</th><th>管理员</th><th>操作</th><th>对象</th><th>详情</th></tr></thead><tbody>' +
+    rows + "</tbody></table>";
+}
+
 /* ---------- 操作 ---------- */
 window.setUser = async function (id, patch) {
   const verb = patch.is_admin !== undefined ? (patch.is_admin ? "设为管理员" : "撤销管理员") : patch.banned ? "封禁" : "解封";
-  if (!confirm("确认" + verb + "该用户？")) return;
+  if (patch.banned === 1) {
+    const reason = prompt("封禁原因（会展示给用户）：");
+    if (reason === null) return;
+    patch = { ...patch, reason: reason.trim() };
+    if (!confirm("确认封禁该用户？")) return;
+  } else if (!confirm("确认" + verb + "该用户？")) {
+    return;
+  }
   const r = await api("/api/admin/users/" + encodeURIComponent(id), { method: "PATCH", body: patch });
   if (r.user) {
     toast("已" + verb);

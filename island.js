@@ -414,4 +414,22 @@ function bindMemory() {
   bindEditForm();
   bindBlessing();
   bindMemory();
+  bindReport();
 })();
+
+/* ---------- 举报 ---------- */
+function bindReport() {
+  const btn = $1("#reportBtn");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    const reason = $1("#reportReason").value;
+    const detail = $1("#reportDetail").value.trim();
+    const r = await api("/api/reports", { method: "POST", body: { reason, detail } });
+    if (r.ok) {
+      $1("#reportDetail").value = "";
+      toast("已提交给管理员，我们会尽快处理");
+    } else {
+      toast(r.error || "提交失败，稍后再试");
+    }
+  });
+}

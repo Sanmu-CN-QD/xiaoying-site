@@ -83,6 +83,16 @@ async function requireAdmin(env, req) {
 
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
+async function auditLog(env, admin, action, targetType, targetId, detail) {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO audit_logs (id,admin_email,action,target_type,target_id,detail,created_at) VALUES (?,?,?,?,?,?,?)"
+    ).bind(crypto.randomUUID(), admin.email, action, targetType || null, targetId || null, detail || null, Date.now()).run();
+  } catch (e) {
+    console.error("audit log failed", e);
+  }
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "");
@@ -131,7 +141,13 @@ async function handleApi(request, env) {
       if (!user || !(await verifyPassword(password || "", user.password_hash))) {
         return json({ error: "邮箱或密码错误" }, 401);
       }
-      if (user.banned) return json({ error: "账号已被封禁，如有疑问请联系管理员" }, 403);
+      if (user.banned) {
+        return json({
+          error: "账号已被封禁" + (user.banned_reason ? "：" + user.banned_reason : "") + "，如有疑问请联系管理员",
+          banned: true,
+          reason: user.banned_reason || null,
+        }, 403);
+      }
       const now = Date.now();
       const sid = crypto.randomUUID();
       await env.DB.prepare(
@@ -416,7 +432,7 @@ async function handleApi(request, env) {
       if (g.err) return g.err;
       const q = (url.searchParams.get("q") || "").trim().toLowerCase();
       let sql = `
-        SELECT u.id, u.email, u.is_admin, u.banned, u.created_at,
+        SELECT u.id, u.email, u.is_admin, u.banned, u.banned_reason, u.banned_at, u.created_at,
           (SELECT COUNT(*) FROM islands i WHERE i.user_id = u.id) AS island_count,
           (SELECT island_name FROM islands i WHERE i.user_id = u.id) AS island_name,
           (SELECT pet_name FROM islands i WHERE i.user_id = u.id) AS pet_name
@@ -448,16 +464,24 @@ async function handleApi(request, env) {
         }
         if (b.is_admin !== undefined) {
           await env.DB.prepare("UPDATE users SET is_admin = ? WHERE id = ?").bind(b.is_admin ? 1 : 0, targetId).run();
+          await auditLog(env, g.user, b.is_admin ? "set_admin" : "revoke_admin", "user", targetId, target.email);
         }
         if (b.banned !== undefined) {
           const banned = b.banned ? 1 : 0;
-          await env.DB.prepare("UPDATE users SET banned = ? WHERE id = ?").bind(banned, targetId).run();
           if (banned) {
+            const reason = String(b.reason || "").trim().slice(0, 200) || null;
+            await env.DB.prepare("UPDATE users SET banned = ?, banned_reason = ?, banned_at = ? WHERE id = ?")
+              .bind(1, reason, Date.now(), targetId).run();
             await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
+            await auditLog(env, g.user, "ban_user", "user", targetId, target.email + (reason ? " | 原因: " + reason : ""));
+          } else {
+            await env.DB.prepare("UPDATE users SET banned = 0, banned_reason = NULL, banned_at = NULL WHERE id = ?")
+              .bind(targetId).run();
+            await auditLog(env, g.user, "unban_user", "user", targetId, target.email);
           }
         }
         const updated = await env.DB.prepare(
-          "SELECT id, email, is_admin, banned, created_at FROM users WHERE id = ?"
+          "SELECT id, email, is_admin, banned, banned_reason, banned_at, created_at FROM users WHERE id = ?"
         ).bind(targetId).first();
         return json({ user: updated });
       }
@@ -476,6 +500,7 @@ async function handleApi(request, env) {
         await env.DB.prepare("DELETE FROM islands WHERE user_id = ?").bind(targetId).run();
         await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(targetId).run();
+        await auditLog(env, g.user, "delete_user", "user", targetId, target.email);
         return json({ ok: true });
       }
     }
@@ -527,7 +552,70 @@ async function handleApi(request, env) {
         await env.DB.prepare("DELETE FROM memories WHERE island_id = ?").bind(id).run();
       }
       await env.DB.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run();
+      await auditLog(env, g.user, "delete_" + table, delContent[1], id, null);
       return json({ ok: true });
+    }
+
+    // ---- 举报：提交（登录用户） ----
+    if (path === "/api/reports" && method === "POST") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const b = await request.json().catch(() => ({}));
+      const reason = String(b.reason || "").trim().slice(0, 40);
+      const detail = String(b.detail || "").trim().slice(0, 500);
+      if (!reason) return json({ error: "请选择举报原因" }, 400);
+      const island = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(u.id).first();
+      const openCnt = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM reports WHERE reporter_email = ? AND status = 'open'"
+      ).bind(u.email).first();
+      if ((openCnt?.n || 0) >= 3) return json({ error: "你有待处理的举报，请等待管理员处理" }, 429);
+      const id = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO reports (id,island_id,reporter_email,reason,detail,status,created_at) VALUES (?,?,?,?,?,?,?)"
+      ).bind(id, island ? island.id : null, u.email, reason, detail || null, "open", Date.now()).run();
+      return json({ ok: true, id }, 201);
+    }
+
+    // ---- 举报：管理端列表 ----
+    if (path === "/api/admin/reports" && method === "GET") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const status = url.searchParams.get("status") || "";
+      let sql = `
+        SELECT r.*, i.island_name, i.pet_name, u.email AS owner_email
+        FROM reports r
+        LEFT JOIN islands i ON i.id = r.island_id
+        LEFT JOIN users u ON u.id = i.user_id`;
+      const binds = [];
+      if (status) { sql += " WHERE r.status = ?"; binds.push(status); }
+      sql += " ORDER BY r.created_at DESC LIMIT 100";
+      const { results } = await env.DB.prepare(sql).bind(...binds).all();
+      return json({ reports: results || [] });
+    }
+
+    // ---- 举报：处理/忽略 ----
+    const repMatch = path.match(/^\/api\/admin\/reports\/([^/]+)$/);
+    if (repMatch && method === "PATCH") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const b = await request.json().catch(() => ({}));
+      const status = b.status === "resolved" ? "resolved" : "dismissed";
+      const r = await env.DB.prepare(
+        "UPDATE reports SET status = ?, handled_at = ?, handled_by = ? WHERE id = ?"
+      ).bind(status, Date.now(), g.user.email, repMatch[1]).run();
+      if (!r.success && !r.meta?.changes) return json({ error: "举报不存在" }, 404);
+      await auditLog(env, g.user, "report_" + status, "report", repMatch[1], null);
+      return json({ ok: true, status });
+    }
+
+    // ---- 审计日志 ----
+    if (path === "/api/admin/audit" && method === "GET") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const { results } = await env.DB.prepare(
+        "SELECT id, admin_email, action, target_type, target_id, detail, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 200"
+      ).all();
+      return json({ logs: results || [] });
     }
 
     return json({ error: "not found" }, 404);

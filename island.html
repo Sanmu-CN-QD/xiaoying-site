@@ -160,6 +160,28 @@
           </div>
         </aside>
       </div>
+
+      <!-- 举报入口 -->
+      <div class="panel" style="margin-top: 18px;">
+        <h4>遇到问题？</h4>
+        <p class="empty" style="text-align: left; padding: 0 0 10px;">如果发现异常内容、账号被盗或希望删除自己的岛屿数据，可以告诉我们。</p>
+        <div class="row">
+          <div class="field">
+            <label for="reportReason">问题类型</label>
+            <select class="select" id="reportReason">
+              <option>内容不当</option>
+              <option>账号被盗用</option>
+              <option>希望删除我的岛屿</option>
+              <option>其他问题</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="reportDetail">补充说明（可选）</label>
+            <input class="input" id="reportDetail" maxlength="500" placeholder="简单描述一下情况" />
+          </div>
+        </div>
+        <button class="btn ghost" id="reportBtn">提交给管理员</button>
+      </div>
     </section>
   </main>
 
