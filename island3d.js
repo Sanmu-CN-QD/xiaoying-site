@@ -391,6 +391,11 @@
   window.Island3D = {
     ready: false,
 
+    /** 调试：直接访问内部 sprite 表 */
+    get sprites() {
+      return sprites;
+    },
+
     init(stage, options) {
       if (this.ready) return true;
       try {
