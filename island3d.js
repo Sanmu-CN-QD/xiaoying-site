@@ -46,6 +46,7 @@
     }
     g.globalAlpha = 1;
     const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     const rp = repeat || 3;
     t.repeat.set(rp, rp);
@@ -61,6 +62,7 @@
     g.textBaseline = "middle";
     g.fillText(emoji, 64, 68);
     const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
     t.needsUpdate = true;
     return t;
   }
@@ -132,18 +134,18 @@
       vertexShader:
         "uniform float uTime; varying float vH; varying float vR;" +
         "void main(){ vec3 p = position;" +
-        " float h = sin(p.x * 0.35 + uTime * 0.9) * 0.10 + sin(p.y * 0.28 + uTime * 1.25) * 0.09 + sin((p.x + p.y) * 0.18 + uTime * 0.6) * 0.05;" +
+        " float h = sin(p.x * 0.55 + uTime * 1.1) * 0.08 + sin(p.y * 0.42 + uTime * 1.4) * 0.07 + sin((p.x + p.y) * 0.33 + uTime * 0.7) * 0.04;" +
         " p.z += h; vH = h; vR = length(position.xy);" +
         " gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }",
       fragmentShader:
         "uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uFoam; uniform float uShore; varying float vH; varying float vR;" +
-        "void main(){ float k = smoothstep(-0.16, 0.16, vH);" +
-        " vec3 c = mix(uDeep, uShallow, k);" +
-        " float shallow = 1.0 - smoothstep(uShore, 20.0, vR);" +
-        " c = mix(c, vec3(0.24, 0.52, 0.62), shallow * 0.55);" +
-        " float foam = 1.0 - smoothstep(0.0, 1.4, abs(vR - (uShore + 0.2)));" +
-        " c = mix(c, uFoam, foam * 0.42);" +
-        " c += vec3(0.10) * smoothstep(0.13, 0.26, vH);" +
+        "void main(){ float k = smoothstep(-0.13, 0.13, vH);" +
+        " vec3 c = mix(uDeep, uShallow, k * 0.8);" +
+        " float shallow = 1.0 - smoothstep(uShore, 14.0, vR);" +
+        " c = mix(c, vec3(0.24, 0.52, 0.62), shallow * 0.5);" +
+        " float foam = 1.0 - smoothstep(0.0, 0.75, abs(vR - (uShore + 0.15)));" +
+        " c = mix(c, uFoam, foam * 0.4);" +
+        " c += vec3(0.08) * smoothstep(0.10, 0.2, vH);" +
         " gl_FragColor = vec4(c, 0.95); }",
     });
     const water = new THREE.Mesh(geo, waterMat);
@@ -471,11 +473,11 @@
         updateCamera();
 
         // 光照：冷天光 + 暖侧光
-        scene.add(new THREE.HemisphereLight(0xa9c9ff, 0x3a2d22, 0.38));
-        const sun = new THREE.DirectionalLight(0xffd8a2, 0.75);
+        scene.add(new THREE.HemisphereLight(0xa9c9ff, 0x3a2d22, 0.55));
+        const sun = new THREE.DirectionalLight(0xffd8a2, 1.0);
         sun.position.set(9, 14, 8);
         scene.add(sun);
-        const fill = new THREE.DirectionalLight(0x7fa6ff, 0.15);
+        const fill = new THREE.DirectionalLight(0x7fa6ff, 0.2);
         fill.position.set(-8, 6, -10);
         scene.add(fill);
 
