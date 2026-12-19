@@ -205,6 +205,172 @@ async function handleApi(request, env) {
       return json({ ok: true });
     }
 
+    // ================= 念屿 · 岛屿 =================
+
+    // ---- 读取我的岛屿（含物品、祈福、供品、回忆） ----
+    if (path === "/api/island" && method === "GET") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const island = await env.DB.prepare("SELECT * FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (!island) return json({ island: null });
+      const [objs, bles, offs, mems] = await Promise.all([
+        env.DB.prepare("SELECT id,item_key,x,y,note,created_at FROM island_objects WHERE island_id = ? ORDER BY created_at").bind(island.id).all(),
+        env.DB.prepare("SELECT id,nickname,message,created_at FROM blessings WHERE island_id = ? ORDER BY created_at DESC LIMIT 50").bind(island.id).all(),
+        env.DB.prepare("SELECT id,snack_key,created_at FROM offerings WHERE island_id = ? ORDER BY created_at DESC LIMIT 50").bind(island.id).all(),
+        env.DB.prepare("SELECT id,title,content,happened_on,created_at FROM memories WHERE island_id = ? ORDER BY created_at DESC LIMIT 50").bind(island.id).all(),
+      ]);
+      return json({
+        island,
+        objects: objs.results || [],
+        blessings: bles.results || [],
+        offerings: offs.results || [],
+        memories: mems.results || [],
+      });
+    }
+
+    // ---- 创建岛屿（每位用户一座） ----
+    if (path === "/api/island" && method === "POST") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const exists = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (exists) return json({ error: "你已有一座岛了" }, 409);
+      const b = await request.json().catch(() => ({}));
+      const petName = String(b.pet_name || "").trim().slice(0, 24);
+      if (!petName) return json({ error: "请填写 TA 的名字" }, 400);
+      const id = crypto.randomUUID();
+      const now = Date.now();
+      const islandName = String(b.island_name || "").trim().slice(0, 24) || "我的小岛";
+      await env.DB.prepare(
+        "INSERT INTO islands (id,user_id,island_name,pet_name,pet_kind,pet_birth,pet_passed,epitaph,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)"
+      ).bind(
+        id, u.id, islandName, petName, String(b.pet_kind || "猫咪").slice(0, 12),
+        b.pet_birth || null, b.pet_passed || null, String(b.epitaph || "").slice(0, 120) || null, now, now
+      ).run();
+      const island = await env.DB.prepare("SELECT * FROM islands WHERE id = ?").bind(id).first();
+      return json({ island }, 201);
+    }
+
+    // ---- 修改岛屿信息 ----
+    if (path === "/api/island" && method === "PATCH") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const island = await env.DB.prepare("SELECT * FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (!island) return json({ error: "还没有岛屿" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const petName = b.pet_name !== undefined ? String(b.pet_name).trim().slice(0, 24) : island.pet_name;
+      if (!petName) return json({ error: "请填写 TA 的名字" }, 400);
+      await env.DB.prepare(
+        "UPDATE islands SET island_name = ?, pet_name = ?, pet_kind = ?, pet_birth = ?, pet_passed = ?, epitaph = ?, updated_at = ? WHERE id = ?"
+      ).bind(
+        b.island_name !== undefined ? String(b.island_name).trim().slice(0, 24) || "我的小岛" : island.island_name,
+        petName,
+        b.pet_kind !== undefined ? String(b.pet_kind).slice(0, 12) : island.pet_kind,
+        b.pet_birth !== undefined ? (b.pet_birth || null) : island.pet_birth,
+        b.pet_passed !== undefined ? (b.pet_passed || null) : island.pet_passed,
+        b.epitaph !== undefined ? (String(b.epitaph).slice(0, 120) || null) : island.epitaph,
+        Date.now(), island.id
+      ).run();
+      const updated = await env.DB.prepare("SELECT * FROM islands WHERE id = ?").bind(island.id).first();
+      return json({ island: updated });
+    }
+
+    // ---- 放置物品 ----
+    if (path === "/api/island/objects" && method === "POST") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const island = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (!island) return json({ error: "还没有岛屿" }, 404);
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM island_objects WHERE island_id = ?").bind(island.id).first();
+      if ((count?.n || 0) >= 80) return json({ error: "岛上已经摆满啦（最多 80 件）" }, 400);
+      const b = await request.json().catch(() => ({}));
+      const itemKey = String(b.item_key || "").slice(0, 40);
+      if (!itemKey) return json({ error: "缺少物品" }, 400);
+      const x = Math.min(97, Math.max(3, Number(b.x) || 50));
+      const y = Math.min(97, Math.max(3, Number(b.y) || 50));
+      const id = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO island_objects (id,island_id,item_key,x,y,note,created_at) VALUES (?,?,?,?,?,?,?)"
+      ).bind(id, island.id, itemKey, x, y, String(b.note || "").slice(0, 80) || null, Date.now()).run();
+      const obj = await env.DB.prepare("SELECT id,item_key,x,y,note,created_at FROM island_objects WHERE id = ?").bind(id).first();
+      return json({ object: obj }, 201);
+    }
+
+    // ---- 移动 / 删除物品 ----
+    const objMatch = path.match(/^\/api\/island\/objects\/([^/]+)$/);
+    if (objMatch) {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const island = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (!island) return json({ error: "还没有岛屿" }, 404);
+      const objId = objMatch[1];
+      if (method === "PATCH") {
+        const b = await request.json().catch(() => ({}));
+        const x = Math.min(97, Math.max(3, Number(b.x) || 50));
+        const y = Math.min(97, Math.max(3, Number(b.y) || 50));
+        await env.DB.prepare(
+          "UPDATE island_objects SET x = ?, y = ? WHERE id = ? AND island_id = ?"
+        ).bind(x, y, objId, island.id).run();
+        return json({ ok: true });
+      }
+      if (method === "DELETE") {
+        await env.DB.prepare("DELETE FROM island_objects WHERE id = ? AND island_id = ?").bind(objId, island.id).run();
+        return json({ ok: true });
+      }
+    }
+
+    // ---- 祈福留言 ----
+    if (path === "/api/island/blessings" && method === "POST") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const island = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (!island) return json({ error: "还没有岛屿" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const message = String(b.message || "").trim().slice(0, 300);
+      if (!message) return json({ error: "写一句话吧" }, 400);
+      const id = crypto.randomUUID();
+      const nickname = String(b.nickname || "").trim().slice(0, 20) || "一位思念的人";
+      await env.DB.prepare(
+        "INSERT INTO blessings (id,island_id,nickname,message,created_at) VALUES (?,?,?,?,?)"
+      ).bind(id, island.id, nickname, message, Date.now()).run();
+      const row = await env.DB.prepare("SELECT id,nickname,message,created_at FROM blessings WHERE id = ?").bind(id).first();
+      return json({ blessing: row }, 201);
+    }
+
+    // ---- 送零食 ----
+    if (path === "/api/island/offerings" && method === "POST") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const island = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (!island) return json({ error: "还没有岛屿" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const snack = String(b.snack_key || "").slice(0, 40);
+      if (!snack) return json({ error: "选择一份零食" }, 400);
+      const id = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO offerings (id,island_id,snack_key,created_at) VALUES (?,?,?,?)"
+      ).bind(id, island.id, snack, Date.now()).run();
+      const row = await env.DB.prepare("SELECT id,snack_key,created_at FROM offerings WHERE id = ?").bind(id).first();
+      return json({ offering: row }, 201);
+    }
+
+    // ---- 回忆册 ----
+    if (path === "/api/island/memories" && method === "POST") {
+      const u = await currentUser(env, request);
+      if (!u) return json({ error: "请先登录" }, 401);
+      const island = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(u.id).first();
+      if (!island) return json({ error: "还没有岛屿" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const title = String(b.title || "").trim().slice(0, 60);
+      const content = String(b.content || "").trim().slice(0, 800);
+      if (!title) return json({ error: "给这段回忆起个名字吧" }, 400);
+      const id = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO memories (id,island_id,title,content,happened_on,created_at) VALUES (?,?,?,?,?,?)"
+      ).bind(id, island.id, title, content || null, b.happened_on || null, Date.now()).run();
+      const row = await env.DB.prepare("SELECT id,title,content,happened_on,created_at FROM memories WHERE id = ?").bind(id).first();
+      return json({ memory: row }, 201);
+    }
+
     return json({ error: "not found" }, 404);
   } catch (err) {
     console.error("api error", err);

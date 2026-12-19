@@ -3,90 +3,78 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>小盈站点 · 你的数字名片</title>
-  <meta name="description" content="一个简洁、优雅的静态站点，托管于 GitHub Pages 与 Vercel。" />
-  <meta property="og:title" content="小盈站点 · 你的数字名片" />
-  <meta property="og:description" content="一个简洁、优雅的静态站点。" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%9F%3C/text%3E%3C/svg%3E" />
+  <title>念屿 · 给 TA 留一座岛</title>
+  <meta name="description" content="念屿：为去世的毛孩子建一座虚拟小岛。种树、立碑、数星星，写下想对 TA 说的话。" />
+  <meta property="og:title" content="念屿 · 给 TA 留一座岛" />
+  <meta property="og:description" content="为思念的宠物，建一座只属于你们的岛屿。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%BF%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="site-header">
-    <a class="logo" href="#top">小盈站点</a>
+    <a class="logo" href="index.html"><span class="dot"></span>念屿</a>
     <nav class="nav" aria-label="主导航">
-      <a href="#projects">项目</a>
-      <a href="#about">关于</a>
-      <a href="#contact">联系</a>
+      <a href="#how">怎么玩</a>
+      <a href="#why">为什么是岛屿</a>
+      <span id="navAuth"></span>
     </nav>
-    <button id="themeToggle" class="theme-toggle" aria-label="切换深浅色模式" title="切换深浅色模式">🌗</button>
   </header>
 
-  <main id="top">
-    <section class="hero reveal">
-      <p class="eyebrow">Hello, World</p>
-      <h1>把想法，做成<em>看得见</em>的作品。</h1>
-      <p class="lead">这是一个可以直接上线的静态站点模板：响应式布局、深色模式、平滑动效，都已经就位。</p>
-      <div class="hero-actions">
-        <a class="btn primary" href="#projects">查看项目</a>
-        <a class="btn ghost" href="#contact">联系我</a>
-      </div>
-      <div class="stat-row">
-        <div class="stat"><strong data-count="12">0</strong><span>项目</span></div>
-        <div class="stat"><strong data-count="5">0</strong><span>年经验</span></div>
-        <div class="stat"><strong data-count="99">0</strong><span>满意度 · %</span></div>
+  <main>
+    <section class="hero">
+      <div class="stars"></div>
+      <div class="wrap">
+        <p class="eyebrow">NIANYU · 念 屿</p>
+        <h1>给 TA，留一座<em>岛</em></h1>
+        <p class="lead">有些告别没有说完，有些思念无处安放。<br />在念屿，为你的毛孩子建一座小岛——种一棵树，立一块碑，把想说的话留在风里。</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="island.html">建一座岛</a>
+          <a class="btn ghost" href="#how">先看看怎么玩</a>
+        </div>
       </div>
     </section>
 
-    <section id="projects" class="section reveal">
-      <h2 class="section-title">精选项目</h2>
-      <p class="section-sub">以下几张卡片是占位内容，替换成你的真实项目即可。</p>
-      <div class="card-grid">
-        <article class="card">
-          <span class="card-emoji">🚀</span>
-          <h3>项目一</h3>
-          <p>一句话说明这个项目做了什么，以及它解决什么问题。</p>
-          <a class="card-link" href="#" aria-label="查看项目一">了解详情 →</a>
-        </article>
-        <article class="card">
-          <span class="card-emoji">🎨</span>
-          <h3>项目二</h3>
-          <p>用两三行文字讲清楚亮点：技术栈、规模、你的角色。</p>
-          <a class="card-link" href="#" aria-label="查看项目二">了解详情 →</a>
-        </article>
-        <article class="card">
-          <span class="card-emoji">📊</span>
-          <h3>项目三</h3>
-          <p>如果这是作品集，可以放上截图；如果是产品站，可以放数据。</p>
-          <a class="card-link" href="#" aria-label="查看项目三">了解详情 →</a>
-        </article>
+    <section id="how" class="section">
+      <div class="wrap">
+        <h2 class="section-title">岛上可以做什么</h2>
+        <p class="section-sub">一座岛，一个名字，一段只属于你们的时光。</p>
+        <div class="grid-3">
+          <article class="card">
+            <span class="icon">🏝️</span>
+            <h3>亲手建一座岛</h3>
+            <p>每个名字都值得一块土地。从空白的沙滩开始，把岛变成你们记忆里的样子。</p>
+          </article>
+          <article class="card">
+            <span class="icon">🌳</span>
+            <h3>种下纪念</h3>
+            <p>樱花树、星星、墓碑、灯笼、长椅、风铃……点一下放上岛，拖动摆到你喜欢的位置。</p>
+          </article>
+          <article class="card">
+            <span class="icon">💌</span>
+            <h3>留下思念</h3>
+            <p>写一句想说的话，供一份它最爱的零食，为它点一盏灯，读一读别人的祝福。</p>
+          </article>
+        </div>
       </div>
     </section>
 
-    <section id="about" class="section reveal">
-      <h2 class="section-title">关于</h2>
-      <div class="about-grid">
-        <p>这里写你是谁、在做什么、擅长什么。两段之内最好，保持克制。</p>
-        <p>右侧可以放技能标签或时间线，让访客快速了解你的能力边界。</p>
+    <section id="why" class="section">
+      <div class="wrap">
+        <h2 class="section-title">为什么是「念屿」</h2>
+        <p class="section-sub" style="max-width: 680px;">
+          「念」是心里还没放下的事，「屿」是海里一块可以停靠的地方。<br />
+          念屿不是让你忘记，而是给每一份失去一个安放的地方——
+          你可以来这里坐一会儿，看看它最喜欢的那棵树，等心里慢慢平静下来，
+          再抬头时，想起的会是它的笑容。
+        </p>
       </div>
-      <ul class="tags">
-        <li>HTML / CSS</li>
-        <li>JavaScript</li>
-        <li>GitHub Pages</li>
-        <li>Vercel</li>
-      </ul>
-    </section>
-
-    <section id="contact" class="section reveal">
-      <h2 class="section-title">联系</h2>
-      <p class="section-sub">想合作、想聊聊，都可以从这里找到我。</p>
-      <a class="btn primary" href="mailto:hello@example.com">hello@example.com</a>
     </section>
   </main>
 
   <footer class="site-footer">
-    <p>© <span id="year"></span> 小盈站点 · 由 GitHub Pages 与 Vercel 提供访问</p>
+    <p>© <span id="year"></span> 念屿 · 给每一个被爱过的名字</p>
   </footer>
 
-  <script src="script.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

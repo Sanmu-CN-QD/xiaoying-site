@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>我的岛 · 念屿</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%BF%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html"><span class="dot"></span>念屿</a>
+    <nav class="nav" aria-label="主导航">
+      <a href="index.html">首页</a>
+      <span id="navAuth"></span>
+    </nav>
+  </header>
+
+  <main class="wrap" style="padding: 28px 0 8px;">
+
+    <!-- 未登录 -->
+    <section id="gateView" hidden>
+      <div class="panel" style="max-width: 520px; margin: 40px auto; text-align: center; padding: 44px 24px;">
+        <h1 class="section-title">先登录，才能建岛</h1>
+        <p class="section-sub">登录后，为 TA 建一座只属于你们的岛。</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="login.html">去登录</a>
+          <a class="btn ghost" href="register.html">注册</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 建岛表单 -->
+    <section id="createView" hidden>
+      <div class="panel" style="max-width: 580px; margin: 20px auto 40px;">
+        <h1 class="section-title" style="font-size: 26px;">为 TA 建一座岛</h1>
+        <p class="section-sub" style="margin-top: 0;">先告诉我 TA 是谁。之后都可以改。</p>
+        <form id="createForm">
+          <div class="row">
+            <div class="field">
+              <label for="pet_name">TA 的名字 *</label>
+              <input class="input" id="pet_name" maxlength="24" required placeholder="例如：小满" />
+            </div>
+            <div class="field">
+              <label for="pet_kind">TA 是</label>
+              <select class="select" id="pet_kind">
+                <option>猫咪</option><option>狗狗</option><option>小兔</option>
+                <option>小鸟</option><option>仓鼠</option><option>其他</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="pet_birth">来到你身边的日子</label>
+              <input class="input" id="pet_birth" type="date" />
+            </div>
+            <div class="field">
+              <label for="pet_passed">去往星星的日子</label>
+              <input class="input" id="pet_passed" type="date" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="island_name">给岛起个名字</label>
+            <input class="input" id="island_name" maxlength="24" placeholder="例如：小满的岛" />
+          </div>
+          <div class="field">
+            <label for="epitaph">想对 TA 说的一句话</label>
+            <input class="input" id="epitaph" maxlength="120" placeholder="例如：谢谢你陪我走过每一个雨天" />
+          </div>
+          <button class="btn primary" type="submit" style="width: 100%;">开始建岛</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 我的岛屿 -->
+    <section id="appView" hidden>
+      <div id="islandHead" class="island-head"></div>
+
+      <div class="island-shell">
+        <div>
+          <div class="island-stage" id="stage">
+            <svg class="island-bg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <radialGradient id="sandG" cx="50%" cy="40%" r="65%">
+                  <stop offset="0%" stop-color="#ead9b4" />
+                  <stop offset="100%" stop-color="#c8ae82" />
+                </radialGradient>
+                <radialGradient id="grassG" cx="45%" cy="38%" r="62%">
+                  <stop offset="0%" stop-color="#54805f" />
+                  <stop offset="100%" stop-color="#2f5546" />
+                </radialGradient>
+              </defs>
+              <g fill="#f3c987" opacity=".35">
+                <circle cx="90" cy="120" r="1.6" /><circle cx="690" cy="90" r="1.4" />
+                <circle cx="740" cy="430" r="1.6" /><circle cx="60" cy="480" r="1.4" />
+              </g>
+              <path d="M 188 330 C 168 238, 292 188, 420 193 C 572 198, 652 250, 640 350 C 628 442, 520 482, 400 480 C 268 478, 202 426, 188 330 Z" fill="url(#sandG)" />
+              <path d="M 236 332 C 220 266, 312 228, 420 232 C 542 236, 600 272, 590 352 C 582 418, 500 450, 400 448 C 298 446, 248 408, 236 332 Z" fill="url(#grassG)" />
+              <path d="M 400 236 C 406 290, 394 350, 400 448" stroke="#d9c69a" stroke-width="14" stroke-linecap="round" fill="none" opacity=".3" />
+              <g fill="#6f9c7a" opacity=".8">
+                <circle cx="300" cy="300" r="4" /><circle cx="520" cy="310" r="3.6" />
+                <circle cx="460" cy="410" r="3.4" /><circle cx="330" cy="390" r="3.6" />
+              </g>
+            </svg>
+            <div id="objectsLayer"></div>
+            <div class="island-hint">从右侧选一件东西放到岛上 · 拖动可以换位置 · 点一下可以移除</div>
+          </div>
+          <p style="color: var(--muted); font-size: 12px; margin: 10px 0 0;">
+            想改 TA 的信息？<a id="editToggle" href="#" style="color: var(--gold);">点这里</a>
+          </p>
+          <div id="editBox" class="panel" hidden style="margin-top: 12px;">
+            <h4>修改信息</h4>
+            <form id="editForm">
+              <div class="row">
+                <div class="field"><label>TA 的名字</label><input class="input" id="e_pet_name" maxlength="24" /></div>
+                <div class="field"><label>TA 是</label>
+                  <select class="select" id="e_pet_kind">
+                    <option>猫咪</option><option>狗狗</option><option>小兔</option>
+                    <option>小鸟</option><option>仓鼠</option><option>其他</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row">
+                <div class="field"><label>来到你身边的日子</label><input class="input" id="e_pet_birth" type="date" /></div>
+                <div class="field"><label>去往星星的日子</label><input class="input" id="e_pet_passed" type="date" /></div>
+              </div>
+              <div class="field"><label>岛的名字</label><input class="input" id="e_island_name" maxlength="24" /></div>
+              <div class="field"><label>一句话</label><input class="input" id="e_epitaph" maxlength="120" /></div>
+              <button class="btn primary" type="submit">保存修改</button>
+            </form>
+          </div>
+        </div>
+
+        <aside>
+          <div class="panel">
+            <h4>布置小岛</h4>
+            <div class="tabs" id="tabs"></div>
+            <div class="palette" id="palette"></div>
+          </div>
+
+          <div class="panel">
+            <h4>为 TA 祈福</h4>
+            <textarea class="textarea" id="blessingMsg" maxlength="300" placeholder="写下想对 TA 说的话……"></textarea>
+            <button class="btn ghost" id="blessingBtn" style="width: 100%; margin-top: 8px;">点一盏灯，说一句话</button>
+            <ul class="list" id="blessingList"></ul>
+          </div>
+
+          <div class="panel">
+            <h4>送 TA 一份零食</h4>
+            <div class="palette" id="snackPalette"></div>
+            <ul class="list" id="offeringList"></ul>
+          </div>
+
+          <div class="panel">
+            <h4>回忆册</h4>
+            <div class="field"><input class="input" id="memTitle" maxlength="60" placeholder="标题，例如：第一次见到你" /></div>
+            <textarea class="textarea" id="memContent" maxlength="800" placeholder="那天发生了什么……"></textarea>
+            <button class="btn ghost" id="memBtn" style="width: 100%; margin-top: 8px;">写进回忆册</button>
+            <ul class="list" id="memList"></ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>© <span id="year"></span> 念屿 · 给每一个被爱过的名字</p>
+  </footer>
+
+  <script src="app.js"></script>
+  <script src="island.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>登录 · 念屿</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%BF%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html"><span class="dot"></span>念屿</a>
+    <nav class="nav"><a href="index.html">返回首页</a></nav>
+  </header>
+
+  <main class="wrap" style="max-width: 420px; padding: 72px 0;">
+    <div class="panel">
+      <h1 class="section-title" style="font-size: 26px;">登录念屿</h1>
+      <p class="section-sub" style="margin-top: 0;">回到你的岛，看看 TA。</p>
+      <form id="form">
+        <div class="field">
+          <label for="email">邮箱</label>
+          <input class="input" id="email" type="email" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input class="input" id="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button class="btn primary" type="submit" style="width: 100%;">登录</button>
+      </form>
+      <p class="empty">还没有账号？<a href="register.html" style="color: var(--gold);">去注册</a></p>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      const r = await api("/api/auth/login", { method: "POST", body: { email, password } });
+      if (r._status === 200) {
+        location.href = "island.html";
+      } else {
+        toast(r.error || "登录失败，请检查邮箱和密码");
+      }
+    });
+  </script>
+</body>
+</html>
