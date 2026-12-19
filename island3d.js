@@ -11,7 +11,7 @@
   let objectsRoot;
   const sprites = new Map(); // id -> { sprite, shadow, obj }
   let raycaster, ndc;
-  let camTheta = 0.55, camPhi = 0.95, camDist = 22;
+  let camTheta = 0.55, camPhi = 0.95, camDist = 27;
   let drag = null, rotating = null;
   let opts = {};
   let animId = 0;
@@ -289,7 +289,7 @@
     const y = camDist * Math.cos(camPhi) + 1.2;
     const z = camDist * Math.sin(camPhi) * Math.cos(camTheta);
     camera.position.set(x, y, z);
-    camera.lookAt(0, 1.0, 0);
+    camera.lookAt(0, 0.4, 0);
   }
 
   /* ---------- 指针交互 ---------- */
