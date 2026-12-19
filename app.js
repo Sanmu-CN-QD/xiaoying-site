@@ -47,6 +47,7 @@ window.me = async function () {
   const user = await me();
   if (user) {
     box.innerHTML =
+      (user.is_admin ? '<a href="admin.html">管理</a>' : "") +
       '<a href="island.html">我的岛屿</a>' +
       '<a href="#" id="navLogout">退出</a>';
     const out = document.getElementById("navLogout");

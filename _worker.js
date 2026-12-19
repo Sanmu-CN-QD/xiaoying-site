@@ -63,11 +63,22 @@ async function currentUser(env, req) {
   const sid = getCookie(req, "sid");
   if (!sid) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.membership_tier, u.membership_expires_at, u.credits, u.created_at
+    `SELECT u.id, u.email, u.membership_tier, u.membership_expires_at, u.credits, u.is_admin, u.banned, u.created_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.expires_at > ?`
   ).bind(sid, Date.now()).first();
+  if (row && row.banned) return { ...row, banned: true };
   return row || null;
+}
+
+const ADMIN_EMAILS = ["hitqzs@163.com"]; // 首位管理员白名单：注册即自动成为管理员
+
+async function requireAdmin(env, req) {
+  const u = await currentUser(env, req);
+  if (!u) return { err: json({ error: "请先登录" }, 401) };
+  if (u.banned) return { err: json({ error: "账号已被封禁" }, 403) };
+  if (!u.is_admin) return { err: json({ error: "需要管理员权限" }, 403) };
+  return { user: u };
 }
 
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -100,9 +111,10 @@ async function handleApi(request, env) {
 
       const id = crypto.randomUUID();
       const now = Date.now();
+      const isAdmin = ADMIN_EMAILS.includes(email) ? 1 : 0;
       await env.DB.prepare(
-        "INSERT INTO users (id,email,password_hash,created_at) VALUES (?,?,?,?)"
-      ).bind(id, email, await hashPassword(password), now).run();
+        "INSERT INTO users (id,email,password_hash,is_admin,created_at) VALUES (?,?,?,?,?)"
+      ).bind(id, email, await hashPassword(password), isAdmin, now).run();
 
       const sid = crypto.randomUUID();
       await env.DB.prepare(
@@ -119,6 +131,7 @@ async function handleApi(request, env) {
       if (!user || !(await verifyPassword(password || "", user.password_hash))) {
         return json({ error: "邮箱或密码错误" }, 401);
       }
+      if (user.banned) return json({ error: "账号已被封禁，如有疑问请联系管理员" }, 403);
       const now = Date.now();
       const sid = crypto.randomUUID();
       await env.DB.prepare(
@@ -369,6 +382,152 @@ async function handleApi(request, env) {
       ).bind(id, island.id, title, content || null, b.happened_on || null, Date.now()).run();
       const row = await env.DB.prepare("SELECT id,title,content,happened_on,created_at FROM memories WHERE id = ?").bind(id).first();
       return json({ memory: row }, 201);
+    }
+
+    // ================= 管理员 =================
+
+    // ---- 总览统计 ----
+    if (path === "/api/admin/stats" && method === "GET") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const one = async (sql) => (await env.DB.prepare(sql).first()).n;
+      const [users, islands, objects, blessings, offerings, memories, sessions, admins] = await Promise.all([
+        one("SELECT COUNT(*) AS n FROM users"),
+        one("SELECT COUNT(*) AS n FROM islands"),
+        one("SELECT COUNT(*) AS n FROM island_objects"),
+        one("SELECT COUNT(*) AS n FROM blessings"),
+        one("SELECT COUNT(*) AS n FROM offerings"),
+        one("SELECT COUNT(*) AS n FROM memories"),
+        one("SELECT COUNT(*) AS n FROM sessions"),
+        one("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1"),
+      ]);
+      const recent = await env.DB.prepare(
+        "SELECT id,email,is_admin,banned,created_at FROM users ORDER BY created_at DESC LIMIT 5"
+      ).all();
+      return json({
+        stats: { users, islands, objects, blessings, offerings, memories, sessions, admins },
+        recentUsers: recent.results || [],
+      });
+    }
+
+    // ---- 用户列表（可搜索） ----
+    if (path === "/api/admin/users" && method === "GET") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+      let sql = `
+        SELECT u.id, u.email, u.is_admin, u.banned, u.created_at,
+          (SELECT COUNT(*) FROM islands i WHERE i.user_id = u.id) AS island_count,
+          (SELECT island_name FROM islands i WHERE i.user_id = u.id) AS island_name,
+          (SELECT pet_name FROM islands i WHERE i.user_id = u.id) AS pet_name
+        FROM users u`;
+      const binds = [];
+      if (q) {
+        sql += ` WHERE lower(u.email) LIKE ?`;
+        binds.push("%" + q + "%");
+      }
+      sql += " ORDER BY u.created_at DESC LIMIT 100";
+      const { results } = await env.DB.prepare(sql).bind(...binds).all();
+      return json({ users: results || [] });
+    }
+
+    // ---- 改用户（封禁/解封/设/撤管理员） ----
+    const admUser = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (admUser) {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const targetId = admUser[1];
+      if (method === "PATCH") {
+        const b = await request.json().catch(() => ({}));
+        const target = await env.DB.prepare("SELECT id, email, is_admin FROM users WHERE id = ?").bind(targetId).first();
+        if (!target) return json({ error: "用户不存在" }, 404);
+        if (target.id === g.user.id) return json({ error: "不能操作自己的账号" }, 400);
+        if (target.is_admin && (b.is_admin === 0 || b.banned === 1)) {
+          const cnt = (await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1").first()).n;
+          if (cnt <= 1) return json({ error: "至少保留一位管理员" }, 400);
+        }
+        if (b.is_admin !== undefined) {
+          await env.DB.prepare("UPDATE users SET is_admin = ? WHERE id = ?").bind(b.is_admin ? 1 : 0, targetId).run();
+        }
+        if (b.banned !== undefined) {
+          const banned = b.banned ? 1 : 0;
+          await env.DB.prepare("UPDATE users SET banned = ? WHERE id = ?").bind(banned, targetId).run();
+          if (banned) {
+            await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
+          }
+        }
+        const updated = await env.DB.prepare(
+          "SELECT id, email, is_admin, banned, created_at FROM users WHERE id = ?"
+        ).bind(targetId).first();
+        return json({ user: updated });
+      }
+      if (method === "DELETE") {
+        const target = await env.DB.prepare("SELECT id, email, is_admin FROM users WHERE id = ?").bind(targetId).first();
+        if (!target) return json({ error: "用户不存在" }, 404);
+        if (target.id === g.user.id) return json({ error: "不能删除自己" }, 400);
+        if (target.is_admin) return json({ error: "请先撤销其管理员身份" }, 400);
+        const isl = await env.DB.prepare("SELECT id FROM islands WHERE user_id = ?").bind(targetId).all();
+        for (const i of isl.results || []) {
+          await env.DB.prepare("DELETE FROM island_objects WHERE island_id = ?").bind(i.id).run();
+          await env.DB.prepare("DELETE FROM blessings WHERE island_id = ?").bind(i.id).run();
+          await env.DB.prepare("DELETE FROM offerings WHERE island_id = ?").bind(i.id).run();
+          await env.DB.prepare("DELETE FROM memories WHERE island_id = ?").bind(i.id).run();
+        }
+        await env.DB.prepare("DELETE FROM islands WHERE user_id = ?").bind(targetId).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
+        await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(targetId).run();
+        return json({ ok: true });
+      }
+    }
+
+    // ---- 全部岛屿 ----
+    if (path === "/api/admin/islands" && method === "GET") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const { results } = await env.DB.prepare(`
+        SELECT i.id, i.island_name, i.pet_name, i.pet_kind, i.pet_birth, i.pet_passed, i.epitaph,
+               i.created_at, i.updated_at, u.email AS owner_email, u.banned AS owner_banned,
+          (SELECT COUNT(*) FROM island_objects o WHERE o.island_id = i.id) AS object_count,
+          (SELECT COUNT(*) FROM blessings bl WHERE bl.island_id = i.id) AS blessing_count,
+          (SELECT COUNT(*) FROM memories m WHERE m.island_id = i.id) AS memory_count,
+          (SELECT COUNT(*) FROM offerings ofr WHERE ofr.island_id = i.id) AS offering_count
+        FROM islands i JOIN users u ON u.id = i.user_id
+        ORDER BY i.updated_at DESC LIMIT 100`
+      ).all();
+      return json({ islands: results || [] });
+    }
+
+    // ---- 内容审核（祈福/回忆/零食） ----
+    if (path === "/api/admin/content" && method === "GET") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const kind = url.searchParams.get("kind") || "blessings";
+      const table = { blessings: "blessings", memories: "memories", offerings: "offerings" }[kind];
+      if (!table) return json({ error: "未知类型" }, 400);
+      const sql = `
+        SELECT t.*, i.island_name, i.pet_name, u.email AS owner_email
+        FROM ${table} t JOIN islands i ON i.id = t.island_id JOIN users u ON u.id = i.user_id
+        ORDER BY t.created_at DESC LIMIT 100`;
+      const { results } = await env.DB.prepare(sql).all();
+      return json({ kind, items: results || [] });
+    }
+
+    // ---- 删除任意内容 ----
+    const delContent = path.match(/^\/api\/admin\/content\/([^/]+)\/([^/]+)$/);
+    if (delContent && method === "DELETE") {
+      const g = await requireAdmin(env, request);
+      if (g.err) return g.err;
+      const table = { blessings: "blessings", memories: "memories", offerings: "offerings", objects: "island_objects", islands: "islands" }[delContent[1]];
+      if (!table) return json({ error: "未知类型" }, 400);
+      const id = delContent[2];
+      if (table === "islands") {
+        await env.DB.prepare("DELETE FROM island_objects WHERE island_id = ?").bind(id).run();
+        await env.DB.prepare("DELETE FROM blessings WHERE island_id = ?").bind(id).run();
+        await env.DB.prepare("DELETE FROM offerings WHERE island_id = ?").bind(id).run();
+        await env.DB.prepare("DELETE FROM memories WHERE island_id = ?").bind(id).run();
+      }
+      await env.DB.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run();
+      return json({ ok: true });
     }
 
     return json({ error: "not found" }, 404);

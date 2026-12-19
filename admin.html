@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>管理后台 · 念屿</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%BF%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    .admin-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 20px 0 24px; }
+    .admin-tabs .tab { font-size: 14px; padding: 8px 18px; }
+    .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 28px; }
+    .stat-card { padding: 18px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+    .stat-card strong { display: block; font-size: 28px; color: var(--gold); font-family: var(--serif); }
+    .stat-card span { font-size: 12px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; color: var(--muted); font-weight: 500; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+    td { padding: 10px 8px; border-bottom: 1px dashed var(--line); vertical-align: top; }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; margin-right: 4px; }
+    .badge.admin { background: rgba(243, 201, 135, 0.18); color: var(--gold); }
+    .badge.banned { background: rgba(232, 90, 90, 0.18); color: #e88a8a; }
+    .mini-btn { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; margin: 2px 2px 2px 0; }
+    .mini-btn:hover { border-color: var(--gold-dim); color: var(--gold); }
+    .mini-btn.danger { border-color: rgba(232, 90, 90, 0.4); color: #e88a8a; }
+    .search-row { display: flex; gap: 10px; margin-bottom: 14px; }
+    .search-row .input { max-width: 320px; }
+    .content-cell { max-width: 360px; white-space: pre-wrap; word-break: break-all; }
+    .muted { color: var(--muted); font-size: 12px; }
+    @media (max-width: 860px) { .stat-grid { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="index.html"><span class="dot"></span>念屿 <small style="font-size:12px;color:var(--muted);">管理</small></a>
+    <nav class="nav" aria-label="主导航">
+      <a href="index.html">首页</a>
+      <span id="navAuth"></span>
+    </nav>
+  </header>
+
+  <main class="wrap" style="padding: 28px 0 60px;">
+    <section id="gateView" hidden>
+      <div class="panel" style="max-width: 480px; margin: 40px auto; text-align: center; padding: 44px 24px;">
+        <h1 class="section-title">需要管理员权限</h1>
+        <p class="section-sub">请用管理员账号登录后再访问。</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="login.html">去登录</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="appView" hidden>
+      <h1 class="section-title" style="margin-top: 6px;">管理后台</h1>
+      <p class="section-sub" id="adminHint"></p>
+
+      <div class="stat-grid" id="statGrid"></div>
+
+      <div class="admin-tabs">
+        <button class="tab active" data-tab="users">用户</button>
+        <button class="tab" data-tab="islands">岛屿</button>
+        <button class="tab" data-tab="blessings">祈福</button>
+        <button class="tab" data-tab="memories">回忆</button>
+        <button class="tab" data-tab="offerings">零食</button>
+      </div>
+
+      <div id="tabContent"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>© <span id="year"></span> 念屿 · 管理后台</p>
+  </footer>
+
+  <script src="app.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
