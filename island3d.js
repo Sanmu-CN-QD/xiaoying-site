@@ -9,7 +9,7 @@
 
   let renderer, scene, camera, clock, canvas, stageEl;
   let islandRoot, objectsRoot, cloudGroup;
-  let pondMat, fallMat;
+  let pondMat;
   const floaters = [];       // 空中飘浮物（迷你浮岛 / 小莲叶）
   const birds = [];
   const sprites = new Map(); // id -> { sprite, shadow, obj }
@@ -298,30 +298,6 @@
     }
   }
 
-  function buildWaterfall(parent) {
-    fallMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      uniforms: { uTime: { value: 0 } },
-      vertexShader:
-        "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
-      fragmentShader:
-        "uniform float uTime; varying vec2 vUv;" +
-        "void main(){" +
-        " float s = fract(vUv.y * 3.0 - uTime * 1.1 + sin(vUv.x * 9.0) * 0.12);" +
-        " float fade = smoothstep(0.0, 0.5, vUv.y);" +
-        " float edge = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);" +
-        " float a = fade * edge * (0.6 + 0.4 * smoothstep(0.2, 0.9, s));" +
-        " vec3 c = mix(vec3(0.32, 0.72, 0.92), vec3(0.92, 0.98, 1.0), s);" +
-        " gl_FragColor = vec4(c, a * 0.95); }",
-    });
-    const fall = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 5.2, 1, 8), fallMat);
-    fall.position.set(-5.95, -2.55, 4.5);
-    fall.rotation.y = -0.62;
-    parent.add(fall);
-  }
-
   /* ---------- 植被与建筑 ---------- */
   function makeTree(scale) {
     const g = new THREE.Group();
@@ -458,9 +434,9 @@
 
   /* ---------- 空中飘浮物 ---------- */
   function buildFloaters() {
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x4fb03a, roughness: 0.9, side: THREE.DoubleSide });
-    for (let i = 0; i < 7; i++) {
-      const pad = new THREE.Mesh(new THREE.CircleGeometry(rr(0.32, 0.62), 24, 0.4, 5.6), padMat);
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x39942b, roughness: 1, side: THREE.DoubleSide });
+    for (let i = 0; i < 5; i++) {
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(rr(0.3, 0.55), 24, 0.4, 5.6), padMat);
       pad.rotation.set(-Math.PI / 2 + rr(-0.3, 0.3), 0, rnd() * 6.28);
       const a = rr(0, 6.283);
       const rad = rr(10.2, 13.2);
@@ -687,7 +663,6 @@
   function tick() {
     const t = clock.getElapsedTime();
     if (pondMat) pondMat.uniforms.uTime.value = t;
-    if (fallMat) fallMat.uniforms.uTime.value = t;
     if (cloudGroup) cloudGroup.rotation.y = t * 0.008;
     if (islandRoot) islandRoot.position.y = Math.sin(t * 0.5) * 0.16;
     for (let i = 0; i < floaters.length; i++) {
@@ -763,7 +738,6 @@
         scene.add(islandRoot);
         buildIsland(islandRoot);
         buildPond(islandRoot);
-        buildWaterfall(islandRoot);
         decorate(islandRoot);
 
         objectsRoot = new THREE.Group();
