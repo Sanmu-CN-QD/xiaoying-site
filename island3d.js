@@ -399,7 +399,7 @@
         canvas = document.getElementById("islandCanvas");
         if (!canvas) return false;
 
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.outputEncoding = THREE.sRGBEncoding;
 
@@ -410,11 +410,11 @@
         updateCamera();
 
         // 光照：冷天光 + 暖侧光
-        scene.add(new THREE.HemisphereLight(0xa9c9ff, 0x3a2d22, 0.75));
-        const sun = new THREE.DirectionalLight(0xffd8a2, 1.35);
+        scene.add(new THREE.HemisphereLight(0xa9c9ff, 0x3a2d22, 0.5));
+        const sun = new THREE.DirectionalLight(0xffd8a2, 0.95);
         sun.position.set(9, 14, 8);
         scene.add(sun);
-        const fill = new THREE.DirectionalLight(0x7fa6ff, 0.35);
+        const fill = new THREE.DirectionalLight(0x7fa6ff, 0.22);
         fill.position.set(-8, 6, -10);
         scene.add(fill);
 
@@ -473,6 +473,30 @@
     destroy() {
       if (animId) cancelAnimationFrame(animId);
       animId = 0;
+    },
+
+    /** 调试用：查看内部状态 */
+    debug() {
+      if (!this.ready) return { ready: false };
+      const list = [];
+      sprites.forEach((r, id) =>
+        list.push({
+          id,
+          key: r.obj.item_key,
+          pos: [r.sprite.position.x, r.sprite.position.y, r.sprite.position.z],
+          vis: r.sprite.visible,
+          hasMap: !!(r.sprite.material && r.sprite.material.map),
+          inScene: !!r.sprite.parent,
+        })
+      );
+      return {
+        ready: true,
+        sprites: sprites.size,
+        objectsRootChildren: objectsRoot ? objectsRoot.children.length : -1,
+        sceneChildren: scene ? scene.children.length : -1,
+        render: { calls: renderer.info.render.calls, tris: renderer.info.render.triangles },
+        list,
+      };
     },
   };
 })();
