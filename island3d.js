@@ -126,7 +126,7 @@
       transparent: true,
       uniforms: {
         uTime: { value: 0 },
-        uDeep: { value: new THREE.Color(0x0a2540) },
+        uDeep: { value: new THREE.Color(0x0d2a45) },
         uShallow: { value: new THREE.Color(0x2d6f8a) },
         uFoam: { value: new THREE.Color(0xd8eef2) },
         uShore: { value: 9.4 },
@@ -140,7 +140,7 @@
       fragmentShader:
         "uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uFoam; uniform float uShore; varying float vH; varying float vR;" +
         "void main(){ float k = smoothstep(-0.13, 0.13, vH);" +
-        " vec3 c = mix(uDeep, uShallow, k * 0.8);" +
+        " vec3 c = mix(uDeep, uShallow, k * 0.6);" +
         " float shallow = 1.0 - smoothstep(uShore, 14.0, vR);" +
         " c = mix(c, vec3(0.24, 0.52, 0.62), shallow * 0.5);" +
         " float foam = 1.0 - smoothstep(0.0, 0.75, abs(vR - (uShore + 0.15)));" +
