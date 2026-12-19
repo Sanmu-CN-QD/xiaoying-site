@@ -3,7 +3,7 @@
   if (typeof THREE === "undefined") return;
 
   const R = 7.2;            // 物件可摆放半径（世界单位）
-  const GROUND_Y = 0.32;    // 草地顶面高度
+  let GROUND_Y = 0.9;       // 草地顶面高度（init 时按真实几何计算）
   const EMOJI_SCALE = 1.75; // 物件精灵大小
 
   let renderer, scene, camera, clock, canvas, stageEl;
@@ -11,7 +11,7 @@
   let objectsRoot;
   const sprites = new Map(); // id -> { sprite, shadow, obj }
   let raycaster, ndc;
-  let camTheta = 0.55, camPhi = 0.95, camDist = 21;
+  let camTheta = 0.55, camPhi = 0.95, camDist = 22;
   let drag = null, rotating = null;
   let opts = {};
   let animId = 0;
@@ -30,7 +30,7 @@
   }
 
   /* ---------- 纹理 ---------- */
-  function noiseTexture(base, spots, count, rmin, rmax) {
+  function noiseTexture(base, spots, count, rmin, rmax, repeat) {
     const c = document.createElement("canvas");
     c.width = c.height = 256;
     const g = c.getContext("2d");
@@ -47,7 +47,8 @@
     g.globalAlpha = 1;
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(3, 3);
+    const rp = repeat || 3;
+    t.repeat.set(rp, rp);
     return t;
   }
 
@@ -123,63 +124,101 @@
       transparent: true,
       uniforms: {
         uTime: { value: 0 },
-        uDeep: { value: new THREE.Color(0x0b2a44) },
-        uShallow: { value: new THREE.Color(0x2f6f8f) },
+        uDeep: { value: new THREE.Color(0x0a2540) },
+        uShallow: { value: new THREE.Color(0x2d6f8a) },
+        uFoam: { value: new THREE.Color(0xd8eef2) },
+        uShore: { value: 9.4 },
       },
       vertexShader:
-        "uniform float uTime; varying float vH;" +
+        "uniform float uTime; varying float vH; varying float vR;" +
         "void main(){ vec3 p = position;" +
         " float h = sin(p.x * 0.35 + uTime * 0.9) * 0.10 + sin(p.y * 0.28 + uTime * 1.25) * 0.09 + sin((p.x + p.y) * 0.18 + uTime * 0.6) * 0.05;" +
-        " p.z += h; vH = h;" +
+        " p.z += h; vH = h; vR = length(position.xy);" +
         " gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }",
       fragmentShader:
-        "uniform vec3 uDeep; uniform vec3 uShallow; uniform float uTime; varying float vH;" +
+        "uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uFoam; uniform float uShore; varying float vH; varying float vR;" +
         "void main(){ float k = smoothstep(-0.16, 0.16, vH);" +
         " vec3 c = mix(uDeep, uShallow, k);" +
-        " c += vec3(0.10) * smoothstep(0.11, 0.24, vH);" +
+        " float shallow = 1.0 - smoothstep(uShore, 20.0, vR);" +
+        " c = mix(c, vec3(0.24, 0.52, 0.62), shallow * 0.55);" +
+        " float foam = 1.0 - smoothstep(0.0, 1.4, abs(vR - (uShore + 0.2)));" +
+        " c = mix(c, uFoam, foam * 0.42);" +
+        " c += vec3(0.10) * smoothstep(0.13, 0.26, vH);" +
         " gl_FragColor = vec4(c, 0.95); }",
     });
     const water = new THREE.Mesh(geo, waterMat);
     water.rotation.x = -Math.PI / 2;
-    water.position.y = -0.45;
+    water.position.y = -1.15;
     scene.add(water);
+  }
+
+  /** 带自然起伏的海岸线轮廓 */
+  function islandShape(radius, seed) {
+    const N = 96;
+    const pts = [];
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const n =
+        1 +
+        0.045 * Math.sin(3 * a + seed) +
+        0.03 * Math.sin(5 * a + seed * 2.3) +
+        0.02 * Math.sin(8 * a + seed * 4.1);
+      const r = radius * n;
+      pts.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r));
+    }
+    return new THREE.Shape(pts);
+  }
+
+  /** 带倒角的层块：从 bottom 起、厚 depth，边缘 bevel 圆弧 */
+  function slab(radius, seed, bottom, depth, bevel, mat) {
+    const geo = new THREE.ExtrudeGeometry(islandShape(radius, seed), {
+      depth: depth,
+      bevelEnabled: true,
+      bevelSize: bevel,
+      bevelThickness: bevel,
+      bevelSegments: 2,
+      curveSegments: 1,
+    });
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, bottom, 0);
+    geo.computeBoundingBox();
+    return new THREE.Mesh(geo, mat);
   }
 
   function buildIsland() {
     const g = new THREE.Group();
 
-    // 岩层底座
-    const rock = new THREE.Mesh(
-      new THREE.CylinderGeometry(8.9, 6.6, 3.8, 48, 1),
+    // 岩壁底座（露出水面 1 米多，让岛有厚度）
+    const rock = slab(
+      8.2, 0.7, -2.3, 2.0, 0.25,
       new THREE.MeshStandardMaterial({
-        map: noiseTexture("#4a4038", ["#5d5147", "#3c342d", "#6a5b4c"], 500, 2, 9),
+        map: noiseTexture("#4a4038", ["#5d5147", "#3c342d", "#6a5b4c"], 500, 2, 9, 0.35),
         roughness: 1,
       })
     );
-    rock.position.y = -2.0;
     g.add(rock);
 
     // 沙滩
-    const sand = new THREE.Mesh(
-      new THREE.CylinderGeometry(8.6, 9.0, 0.55, 64, 1),
+    const sand = slab(
+      7.95, 0.7, 0.0, 0.46, 0.22,
       new THREE.MeshStandardMaterial({
-        map: noiseTexture("#e6d3aa", ["#f2e3bf", "#d8c296", "#cdb488", "#f7ecd0"], 900, 1, 5),
+        map: noiseTexture("#e6d3aa", ["#f2e3bf", "#d8c296", "#cdb488", "#f7ecd0"], 900, 1, 5, 0.35),
         roughness: 1,
       })
     );
-    sand.position.y = -0.145; // 顶面 0.13
     g.add(sand);
 
     // 草地
-    const grass = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.5, 8.05, 0.42, 64, 1),
+    const grass = slab(
+      7.15, 1.9, 0.3, 0.36, 0.18,
       new THREE.MeshStandardMaterial({
-        map: noiseTexture("#4c7553", ["#5d8c62", "#3f6448", "#6b9b6e", "#365a3f"], 1100, 1, 4),
+        map: noiseTexture("#4c7553", ["#5d8c62", "#3f6448", "#6b9b6e", "#365a3f"], 1100, 1, 4, 0.35),
         roughness: 1,
       })
     );
-    grass.position.y = 0.11; // 顶面 0.32 = GROUND_Y
     g.add(grass);
+
+    GROUND_Y = grass.geometry.boundingBox.max.y;
 
     // 草地上零散小石头
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8b8577, roughness: 1 });
@@ -187,7 +226,7 @@
       const s = 0.22 + Math.random() * 0.2;
       const stone = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 0), stoneMat);
       const a = Math.random() * Math.PI * 2;
-      const r = 3.5 + Math.random() * 3.2;
+      const r = 3.5 + Math.random() * 3.0;
       stone.position.set(Math.cos(a) * r, GROUND_Y + s * 0.4, Math.sin(a) * r);
       stone.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
       g.add(stone);
@@ -248,7 +287,7 @@
     const y = camDist * Math.cos(camPhi) + 1.2;
     const z = camDist * Math.sin(camPhi) * Math.cos(camTheta);
     camera.position.set(x, y, z);
-    camera.lookAt(0, 1.3, 0);
+    camera.lookAt(0, 1.0, 0);
   }
 
   /* ---------- 指针交互 ---------- */
@@ -266,12 +305,12 @@
     return hits.length ? hits[0].object.userData.id : null;
   }
 
-  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(GROUND_Y + 0.02));
   function pointerOnGround(clientX, clientY) {
     updateNdc(clientX, clientY);
     raycaster.setFromCamera(ndc, camera);
     const out = new THREE.Vector3();
-    if (!raycaster.ray.intersectPlane(groundPlane, out)) return null;
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(GROUND_Y + 0.02));
+    if (!raycaster.ray.intersectPlane(plane, out)) return null;
     const len = Math.hypot(out.x, out.z);
     if (len > R) { out.x *= R / len; out.z *= R / len; }
     return out;
