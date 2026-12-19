@@ -72,6 +72,10 @@ const SNACKS = [
 const ALL_ITEMS = Object.values(CATALOG).flatMap((c) => c.items);
 const emojiOf = (k) => (ALL_ITEMS.find((i) => i.key === k) || {}).emoji || "❔";
 const nameOf = (k) => (ALL_ITEMS.find((i) => i.key === k) || {}).name || k;
+
+// 给 3D 模块用
+window.__ISLAND_EMOJI__ = Object.fromEntries(ALL_ITEMS.map((i) => [i.key, i.emoji]));
+window.__ISLAND_NAME__ = Object.fromEntries(ALL_ITEMS.map((i) => [i.key, i.name]));
 const snackOf = (k) => SNACKS.find((s) => s.key === k) || { emoji: "🍽️", name: k };
 
 const state = {
@@ -113,6 +117,11 @@ function renderHead() {
 
 /* ---------- 物品与拖拽 ---------- */
 function renderObjects() {
+  // 优先走 3D 渲染（island3d.js）；WebGL 不可用时降级回 SVG + DOM
+  if (window.Island3D && window.Island3D.ready) {
+    window.Island3D.setObjects(state.objects);
+    return;
+  }
   const layer = $1("#objectsLayer");
   layer.innerHTML = "";
   state.objects.forEach((o) => {
@@ -403,6 +412,14 @@ function bindMemory() {
   state.memories = d.memories || [];
 
   show("appView");
+  // 先尝试升级为 3D 视图（失败不影响原有 SVG 视图）
+  if (window.Island3D) {
+    window.Island3D.init($1("#stage"), {
+      onRemoved(id) {
+        state.objects = state.objects.filter((o) => o.id !== id);
+      },
+    });
+  }
   renderHead();
   renderTabs();
   renderPalette("plant");

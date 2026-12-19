@@ -79,6 +79,7 @@
       <div class="island-shell">
         <div>
           <div class="island-stage" id="stage">
+            <canvas id="islandCanvas" aria-label="3D 岛屿"></canvas>
             <svg class="island-bg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
               <defs>
                 <radialGradient id="sandG" cx="50%" cy="40%" r="65%">
@@ -103,7 +104,7 @@
               </g>
             </svg>
             <div id="objectsLayer"></div>
-            <div class="island-hint">从右侧选一件东西放到岛上 · 拖动可以换位置 · 点一下可以移除</div>
+            <div class="island-hint">拖动空白处旋转视角 · 滚轮缩放 · 拖动物件换位置 · 点一下可以移除</div>
           </div>
           <p style="color: var(--muted); font-size: 12px; margin: 10px 0 0;">
             想改 TA 的信息？<a id="editToggle" href="#" style="color: var(--gold);">点这里</a>
@@ -189,7 +190,9 @@
     <p>© <span id="year"></span> 念屿 · 给每一个被爱过的名字</p>
   </footer>
 
+  <script src="vendor/three.min.js"></script>
   <script src="app.js"></script>
+  <script src="island3d.js"></script>
   <script src="island.js"></script>
 </body>
 </html>
