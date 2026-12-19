@@ -376,8 +376,9 @@
   }
 
   /* ---------- 渲染循环 ---------- */
-  function animate() {
-    animId = requestAnimationFrame(animate);
+  let lastFrame = 0;
+
+  function tick() {
     const t = clock.getElapsedTime();
     if (waterMat) waterMat.uniforms.uTime.value = t;
     if (starMats.length) {
@@ -385,6 +386,22 @@
       if (starMats[1]) starMats[1].opacity = 0.7 + 0.3 * Math.sin(t * 0.9 + 1.7);
     }
     renderer.render(scene, camera);
+    lastFrame = performance.now();
+  }
+
+  function animate() {
+    animId = requestAnimationFrame(animate);
+    // 若 rAF 被节流（后台标签页等），用 interval 兜底，避免画面冻结
+    if (performance.now() - lastFrame < 16) return;
+    tick();
+  }
+
+  let fallbackTimer = 0;
+  function startRenderLoop() {
+    animate();
+    fallbackTimer = setInterval(() => {
+      if (performance.now() - lastFrame > 120) tick();
+    }, 60);
   }
 
   /* ---------- 对外接口 ---------- */
@@ -415,11 +432,11 @@
         updateCamera();
 
         // 光照：冷天光 + 暖侧光
-        scene.add(new THREE.HemisphereLight(0xa9c9ff, 0x3a2d22, 0.5));
-        const sun = new THREE.DirectionalLight(0xffd8a2, 0.95);
+        scene.add(new THREE.HemisphereLight(0xa9c9ff, 0x3a2d22, 0.38));
+        const sun = new THREE.DirectionalLight(0xffd8a2, 0.75);
         sun.position.set(9, 14, 8);
         scene.add(sun);
-        const fill = new THREE.DirectionalLight(0x7fa6ff, 0.22);
+        const fill = new THREE.DirectionalLight(0x7fa6ff, 0.15);
         fill.position.set(-8, 6, -10);
         scene.add(fill);
 
@@ -445,7 +462,7 @@
         stageEl.classList.add("mode-3d");
         this.ready = true;
 
-        animate();
+        startRenderLoop();
         return true;
       } catch (e) {
         console.error("Island3D init failed", e);
@@ -477,7 +494,9 @@
 
     destroy() {
       if (animId) cancelAnimationFrame(animId);
+      if (fallbackTimer) clearInterval(fallbackTimer);
       animId = 0;
+      fallbackTimer = 0;
     },
 
     /** 调试用：查看内部状态 */
