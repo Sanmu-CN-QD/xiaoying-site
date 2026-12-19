@@ -14,7 +14,7 @@
   const birds = [];
   const sprites = new Map(); // id -> { sprite, shadow, obj }
   let raycaster, ndc;
-  let camTheta = -0.35, camPhi = 1.36, camDist = 24.5;
+  let camTheta = -0.35, camPhi = 1.42, camDist = 24.5;
   let drag = null, rotating = null;
   let opts = {};
   let animId = 0;
@@ -124,9 +124,9 @@
         side: THREE.BackSide,
         depthWrite: false,
         uniforms: {
-          top: { value: new THREE.Color(0x1668d4) },
-          mid: { value: new THREE.Color(0x49a6f5) },
-          bot: { value: new THREE.Color(0xbde7ff) },
+          top: { value: new THREE.Color(0x0f5fd0) },
+          mid: { value: new THREE.Color(0x2f93f0) },
+          bot: { value: new THREE.Color(0x86cbf8) },
         },
         vertexShader:
           "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
@@ -206,8 +206,8 @@
 
   /** 岛底悬空岩体：上宽下尖，带岩棱起伏 */
   function buildRock() {
-    const H = 5.6;
-    const geo = new THREE.CylinderGeometry(ISLAND_R * 0.97, 0.5, H, 56, 14, true);
+    const H = 6.8;
+    const geo = new THREE.CylinderGeometry(ISLAND_R * 0.99, 0.45, H, 56, 16, true);
     const pos = geo.attributes.position;
     const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
@@ -231,7 +231,7 @@
       geo,
       new THREE.MeshStandardMaterial({ map: rockTex, roughness: 1, flatShading: true })
     );
-    rock.position.y = -H / 2 - 0.22;
+    rock.position.y = -H / 2 - 0.2;
     return rock;
   }
 
@@ -250,7 +250,7 @@
     const grass = slab(
       islandShape(ISLAND_R, 1.9), GROUND_Y, 0.42, 0.2,
       new THREE.MeshStandardMaterial({
-        map: noiseTexture("#5da83c", ["#77c44c", "#469232", "#8ed25c", "#3a7f2e"], 900, 3, 12, 4, 4),
+        map: noiseTexture("#4fa337", ["#66b842", "#3a8a2b", "#7cc94f", "#2e7424"], 900, 3, 12, 4, 4),
         roughness: 1,
       })
     );
@@ -287,7 +287,7 @@
     parent.add(pond);
 
     // 池中小莲叶
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x6ec24a, roughness: 0.9, side: THREE.DoubleSide });
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x4fae38, roughness: 0.9, side: THREE.DoubleSide });
     for (let i = 0; i < 8; i++) {
       const a = rnd() * 6.283;
       const rad = Math.sqrt(rnd()) * 0.78;
@@ -311,13 +311,13 @@
         "void main(){" +
         " float s = fract(vUv.y * 3.0 - uTime * 1.1 + sin(vUv.x * 9.0) * 0.12);" +
         " float fade = smoothstep(0.0, 0.5, vUv.y);" +
-        " float edge = smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);" +
-        " float a = fade * edge * (0.45 + 0.45 * smoothstep(0.2, 0.9, s));" +
+        " float edge = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);" +
+        " float a = fade * edge * (0.6 + 0.4 * smoothstep(0.2, 0.9, s));" +
         " vec3 c = mix(vec3(0.32, 0.72, 0.92), vec3(0.92, 0.98, 1.0), s);" +
-        " gl_FragColor = vec4(c, a * 0.85); }",
+        " gl_FragColor = vec4(c, a * 0.95); }",
     });
-    const fall = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 5.6, 1, 8), fallMat);
-    fall.position.set(-5.7, -2.8, 4.5);
+    const fall = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 5.2, 1, 8), fallMat);
+    fall.position.set(-5.95, -2.55, 4.5);
     fall.rotation.y = -0.62;
     parent.add(fall);
   }
@@ -331,7 +331,7 @@
     );
     trunk.position.y = 0.75 * scale;
     g.add(trunk);
-    const cols = [0x4fa83c, 0x66bf4a, 0x3d8f34, 0x7ccf58];
+    const cols = [0x3f9a2e, 0x55b23c, 0x2f8426, 0x69c247];
     const blobs = [
       [0, 2.0, 0, 1.0],
       [0.5, 1.7, 0.25, 0.72],
@@ -420,7 +420,7 @@
     });
 
     // 灌木
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x4f9e3a, roughness: 1, flatShading: true });
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x3d8f2c, roughness: 1, flatShading: true });
     for (let i = 0; i < 12; i++) {
       const a = rnd() * 6.283;
       const rad = rr(4.9, 7.0);
@@ -458,12 +458,12 @@
 
   /* ---------- 空中飘浮物 ---------- */
   function buildFloaters() {
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x7ccf4f, roughness: 0.9, side: THREE.DoubleSide });
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x4fb03a, roughness: 0.9, side: THREE.DoubleSide });
     for (let i = 0; i < 7; i++) {
-      const pad = new THREE.Mesh(new THREE.CircleGeometry(rr(0.5, 0.95), 24, 0.4, 5.6), padMat);
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(rr(0.32, 0.62), 24, 0.4, 5.6), padMat);
       pad.rotation.set(-Math.PI / 2 + rr(-0.3, 0.3), 0, rnd() * 6.28);
       const a = rr(0, 6.283);
-      const rad = rr(9.8, 12.8);
+      const rad = rr(10.2, 13.2);
       pad.position.set(Math.cos(a) * rad, rr(-6.5, -1.2), Math.sin(a) * rad);
       pad.userData = { baseY: pad.position.y, ph: rnd() * 6.28 };
       scene.add(pad);
@@ -558,7 +558,7 @@
     const y = camDist * Math.cos(camPhi) + 1.4;
     const z = camDist * Math.sin(camPhi) * Math.cos(camTheta);
     camera.position.set(x, y, z);
-    camera.lookAt(0, -0.6, 0);
+    camera.lookAt(0, -0.9, 0);
   }
 
   /* ---------- 指针交互 ---------- */
@@ -741,18 +741,18 @@
         renderer.outputEncoding = THREE.sRGBEncoding;
 
         scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x49a6f5);
+        scene.background = new THREE.Color(0x2f93f0);
         clock = new THREE.Clock();
 
         camera = new THREE.PerspectiveCamera(42, 1, 0.1, 800);
         updateCamera();
 
         // 日间光照：蓝天漫射 + 暖阳 + 冷补光
-        scene.add(new THREE.HemisphereLight(0xd8ecff, 0x6a8a4a, 0.9));
-        const sun = new THREE.DirectionalLight(0xfff0cf, 1.2);
+        scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x5f7f42, 0.72));
+        const sun = new THREE.DirectionalLight(0xfff0cf, 1.05);
         sun.position.set(11, 18, 9);
         scene.add(sun);
-        const fill = new THREE.DirectionalLight(0x9fc6ff, 0.35);
+        const fill = new THREE.DirectionalLight(0x9fc6ff, 0.28);
         fill.position.set(-10, 4, -8);
         scene.add(fill);
 
