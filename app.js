@@ -63,4 +63,35 @@ window.me = async function () {
       '<a href="login.html">登录</a>' +
       '<a class="nav-cta" href="register.html">注册</a>';
   }
+  if (window.__fixMirrorLinks) window.__fixMirrorLinks();
+})();
+
+/* ---------- 静态镜像站（GitHub Pages 没有后端）：引导到完整版 ---------- */
+(function () {
+  const FULL = "https://xiaoying-site-git.pages.dev";
+  const isMirror = /\.github\.io$/i.test(location.hostname) || location.protocol === "file:";
+  if (!isMirror) return;
+
+  window.__fixMirrorLinks = function () {
+    document.querySelectorAll("a[href]").forEach((a) => {
+      const h = a.getAttribute("href");
+      if (!h || /^(https?:|#|mailto:|tel:|data:)/i.test(h)) return;
+      if (!/\.html(\?|$)/i.test(h)) return;
+      a.setAttribute("href", FULL + "/" + h.replace(/^\.?\//, ""));
+    });
+  };
+
+  // 登录/注册页在镜像站上无法工作，直接转到完整版对应页面
+  if (/login\.html|register\.html/i.test(location.pathname)) {
+    location.replace(FULL + location.pathname.replace(/^\/xiaoying-site/, "") + location.search);
+    return;
+  }
+
+  const bar = document.createElement("div");
+  bar.className = "mirror-bar";
+  bar.innerHTML =
+    '这是预览镜像站，注册、登录和保存数据请到 <a href="' + FULL + '/index.html">念屿完整版</a>';
+  document.body.insertBefore(bar, document.body.firstChild);
+
+  window.__fixMirrorLinks();
 })();
