@@ -245,7 +245,7 @@
       const wA = fbmP(u * 3, v * 3, 4, 3, 3);
       const wB = fbmP(u * 7, v * 7, 4, 7, 7);
       const wC = fbmP(u * 15, v * 15, 3, 15, 15);
-      const sV = fbmP(u * 26, v * 9, 3, 26, 9);
+      const sV = fbmP(u * 17, v * 17, 3, 17, 17);
       const gA = h2(Math.floor(u * 256) % 256, Math.floor(v * 256) % 256);
       const gB = h2(Math.floor(u * 96) % 96, Math.floor(v * 96) % 96);
       const grain = (gA - 0.5) * 0.55 + (gB - 0.5) * 0.45;
@@ -253,13 +253,13 @@
       const sp2 = h2(Math.floor(u * 56) % 56 + 7, Math.floor(v * 56) % 56 + 13);
       const speck = (sp1 - 0.5) * 0.55 + (sp2 - 0.5) * 0.45;
       let tt = 0.46 + (wA - 0.5) * 0.28 + (wB - 0.5) * 0.38 + (wC - 0.5) * 0.58
-             + (sV - 0.5) * 0.16 + grain * 0.04 + speck * 0.09;
+             + (sV - 0.5) * 0.10 + grain * 0.04 + speck * 0.09;
       tt = clamp(tt, 0.0, 1.0);
       let base = 104 + tt * 116;
       const moss = sstep(0.80, 0.97, fbmP(u * 3 + 11, v * 3 + 5, 3, 3, 3)) * 0.5;
       const rc = base * 0.985, gc = base * 0.995, bc = base * 1.005;
       const bump = 0.50 + (wA - 0.5) * 0.26 + (wB - 0.5) * 0.34 + (wC - 0.5) * 0.60
-                 + (sV - 0.5) * 0.16 + grain * 0.04 + speck * 0.10;
+                 + (sV - 0.5) * 0.10 + grain * 0.04 + speck * 0.10;
       return [rc - moss * 8, gc + moss * 1, bc - moss * 11, bump];
     });
     TEX.dirt = texFromSampler(128, (u, v) => {
@@ -782,7 +782,8 @@
           const fsv = af * NFv + twistv, fiv = Math.floor(fsv);
           const fiAv = ((fiv % NFv) + NFv) % NFv;
           const fShade = (h2(fiAv * 2.3 + 1.0, tlv * 4.1 + 3.0) - 0.5) * 2.0;
-          let v = 0.60 + wA * 0.44 + (wStreak - 0.5) * 0.16 + fShade * 0.115 * layKv;
+          const streakK = 1 - sstep(0.66, 0.94, t);   /* 崖底半径小，角向波纹会被压成放射细纹 */
+          let v = 0.60 + wA * 0.44 + (wStreak - 0.5) * 0.16 * streakK + fShade * 0.115 * layKv;
           /* 块边暗缝：块与块的交界处压暗（横向 + 竖向），给出不靠法线的硬棱线。
              这是"融化的蜡"到"断开的岩石"之间最关键的一步。 */
           const bfrx = bfx - biF;
