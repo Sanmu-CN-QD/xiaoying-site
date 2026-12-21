@@ -175,6 +175,8 @@
     bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
     bump.anisotropy = 8;
     disposables.push(map, bump);
+    /* 调试钩子：仅在显式开启 ?rkdebug=1 时导出岩壁贴图，默认不挂到 window 上 */
+    if (size === 1024 && /[?&]rkdebug=1/.test(location.search)) { window.__rkMap = c.toDataURL("image/png"); window.__rkBump = cb.toDataURL("image/png"); }
     return { map, bump };
   }
 
@@ -236,30 +238,73 @@
       }
       return [id1, d1, d2 - d1, id2];
     }
-    TEX.rock = texFromSampler(512, (u, v) => {
+    TEX.rock = texFromSampler(1024, (u, v) => {
       /* 天然灰质岩：多尺度 fbm 风化 + 竖向水渍 + 细砂粒。
          不用 Voronoi 块面：4.2 周平铺时单元只有 ~40px，读作刻上去的三角片。
          岩面的块感交给几何与顶点色，贴图只负责石材肌理。 */
       /* 花岗岩：整体均匀中灰，明暗差异小；细节来自细颗粒与中等尺度斑驳，
          不画闭合轮廓线（fbm 等值线会切出闭合斑块 -> 迷彩/等高线感）。 */
+      /* 石块尺度 Voronoi：先做域扭曲打散六边形网格，再按 6x5 周期取块 */
+      const wq1 = fbmP(u * 4 + 2, v * 4 + 7, 3, 4, 4) - 0.5;
+      const wq2 = fbmP(u * 5 + 9, v * 3 + 3, 3, 5, 3) - 0.5;
+      const uq = u + wq1 * 0.34, vq = v + wq2 * 0.34;
+      const cellN = 6, cellM = 5;
+      let d1 = 9.0, d2 = 9.0, cid = 0.0;
+      const cix = Math.floor(uq * cellN), ciy = Math.floor(vq * cellM);
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          const gx = (cix + ox + cellN) % cellN, gy = (ciy + oy + cellM) % cellM;
+          const jx = h2(gx * 5.3 + 1.7, gy * 7.1 + 3.3), jy = h2(gx * 9.1 + 4.4, gy * 2.7 + 8.8);
+          const fxp = (cix + ox + 0.5 + (jx - 0.5) * 0.95) / cellN - uq;
+          const fyp = (ciy + oy + 0.5 + (jy - 0.5) * 0.95) / cellM - vq;
+          const dd = Math.sqrt(fxp * fxp * 1.0 + fyp * fyp * 1.30);
+          if (dd < d1) { d2 = d1; d1 = dd; cid = h2(gx * 3.7 + 6.1, gy * 4.9 + 2.2); }
+          else if (dd < d2) { d2 = dd; }
+        }
+      }
+      /* 块内轻微倾斜的明暗（按块哈希），块间 d2-d1 很小时压成凹缝 */
+      const cellFace = (cid - 0.5) * 0.34;
+      const seamBrk = sstep(0.34, 0.72, fbmP(u * 9 + 5, v * 9 + 1, 3, 9, 9));
+      const cellSeam = (1 - sstep(0.010, 0.085, d2 - d1)) * (0.35 + 0.65 * seamBrk);
+      const cellTilt = (d1 - 0.55) * 0.32;
       const wA = fbmP(u * 3, v * 3, 4, 3, 3);
-      const wB = fbmP(u * 7, v * 7, 4, 7, 7);
-      const wC = fbmP(u * 15, v * 15, 3, 15, 15);
-      const sV = fbmP(u * 17, v * 17, 3, 17, 17);
-      const gA = h2(Math.floor(u * 256) % 256, Math.floor(v * 256) % 256);
-      const gB = h2(Math.floor(u * 96) % 96, Math.floor(v * 96) % 96);
-      const grain = (gA - 0.5) * 0.55 + (gB - 0.5) * 0.45;
-      const sp1 = h2(Math.floor(u * 128) % 128, Math.floor(v * 128) % 128);
-      const sp2 = h2(Math.floor(u * 56) % 56 + 7, Math.floor(v * 56) % 56 + 13);
+      const wB = fbmP(u * 5, v * 5, 4, 5, 5);
+      /* 高频项已降频：7 次 UV 平铺时，15~17 周期的细节每段网格不足 1 周期，
+         会退化成斜向划痕状摩尔纹（拉丝金属感），故压到 8 周期以内 */
+      /* Nyquist：7x2 平铺 + 46x120 网格下，每周期至少 2 段网格 → 周期数 ≤ 4。
+         超过就会退化成斜向平行划痕（摩尔纹） */
+      const wC = fbmP(u * 4, v * 4, 3, 4, 4);
+      const sV = fbmP(u * 3, v * 5, 3, 3, 5);
+      const gA = vnoiseP(u * 96, v * 96, 96, 96);
+      const gB = vnoiseP(u * 180, v * 180, 180, 180);
+      const grain = (gA - 0.5) * 0.56 + (gB - 0.5) * 0.44;
+      const grainS = grain * 0.0;
+      const sp1 = vnoiseP(u * 58 + 3.0, v * 58 + 7.0, 58, 58);
+      const sp2 = vnoiseP(u * 118 + 1.0, v * 118 + 5.0, 118, 118);
       const speck = (sp1 - 0.5) * 0.55 + (sp2 - 0.5) * 0.45;
-      let tt = 0.46 + (wA - 0.5) * 0.28 + (wB - 0.5) * 0.38 + (wC - 0.5) * 0.58
-             + (sV - 0.5) * 0.10 + grain * 0.04 + speck * 0.09;
-      tt = clamp(tt, 0.0, 1.0);
-      let base = 104 + tt * 116;
+      /* 块缝线（Voronoi 边界）在崖面上读作等高线/龟裂纹，直接去掉；
+         块面感交给 cellFace/cellTilt 的明暗 + 几何分面；
+         斑驳交给 5 周期 wB（屏幕上约 14px 尺度，不会被网格欠采样） */
+      /* 花岗岩：中灰底 + fbm 斑驳 + 细颗粒。块面明暗来自 Voronoi 的 cellFace（保留），
+         但边界线 cellSeam 权重压到极低——它在崖面读作干裂缝线 */
+      const F0 = 0.242;   /* fbmP 的实测中心（并非 0.5） */
+      let tt = (wA - F0) * 0.030 + (wB - F0) * 0.045 + (wC - F0) * 0.040
+             + (sV - F0) * 0.030;
+      tt = 0.5 + 0.5 * Math.tanh(tt * 1.30);   /* 低频仅 ±0.05：避免云絮/大理石大花，底色接近均匀中灰 */
+      tt = clamp(0.5 + (tt - 0.5) * 0.06 + grain * 0.20 + speck * 0.12, 0.0, 1.0);
+      let base = 124 + tt * 40;
       const moss = sstep(0.80, 0.97, fbmP(u * 3 + 11, v * 3 + 5, 3, 3, 3)) * 0.5;
       const rc = base * 0.985, gc = base * 0.995, bc = base * 1.005;
-      const bump = 0.50 + (wA - 0.5) * 0.26 + (wB - 0.5) * 0.34 + (wC - 0.5) * 0.60
-                 + (sV - 0.5) * 0.10 + grain * 0.04 + speck * 0.10;
+      /* bump 走屏幕导数求法线扰动：高频项会被放大成斜纹/麻点，
+         所以 bump 不含 grain/speck 颗粒，颗粒只留在 albedo */
+      /* bump 走屏幕导数求法线扰动：去掉 cellFace 块阶跃（法线在块边突变 → 黑缝线），
+         也不放高频颗粒（会被放大成斜纹）；只留 fbm 与块内连续渐变 cellTilt */
+      const speckA = vnoiseP(u * 31 + 4.0, v * 31 + 9.0, 31, 31);
+      const mB1 = vnoiseP(u * 11 + 2.0, v * 11 + 6.0, 11, 11);
+      const mB2 = vnoiseP(u * 21 + 5.0, v * 21 + 1.0, 21, 21);
+      const mB = (mB1 - 0.5) * 0.60 + (mB2 - 0.5) * 0.40;
+      /* v558/v559 验证的花岗岩状态：bump = mB*0.04 + grain*0.05 */
+      const bump = 0.5;
       return [rc - moss * 8, gc + moss * 1, bc - moss * 11, bump];
     });
     TEX.dirt = texFromSampler(128, (u, v) => {
@@ -365,9 +410,10 @@
           if (t > 0) f += bl.w * t * t * t;
         }
         /* 棉絮撕边：高频噪声压低边缘处的密度 */
-        const n1 = fbm(u * 26 + seed * 2, v * 26 + 4, 3) - 0.5;
-        const n2 = fbm(u * 56 + 9, v * 56 + seed, 2) - 0.5;
-        f += (n1 * 0.30 + n2 * 0.16) * Math.min(1, f * 1.6);
+        const n1 = fbm(u * 22 + seed * 2, v * 22 + 4, 3) - 0.5;
+        const n2 = fbm(u * 48 + 9, v * 48 + seed, 3) - 0.5;
+        const n3 = fbm(u * 96 + 3, v * 96 + seed * 1.7, 2) - 0.5;
+        f += (n1 * 0.44 + n2 * 0.26 + n3 * 0.12) * Math.min(1, f * 1.8);
         /* 云底压平 */
         f *= 1 - sstep(0.66, 0.80, v);
         F[y * size + x] = f;
@@ -394,15 +440,18 @@
         /* 厚度遮蔽：密度越深越暗（云心不透光） */
         const thick = clamp(f * 1.9, 0, 1);
         const v = y / size;
-        let lit = 0.42 + ndl * 1.05 + (0.55 - v) * 0.42 - thick * 0.38;
+        /* 薄云透光：云边和云絮的薄处被阳光穿透发亮，厚处才有底影
+           （旧版边缘被法线压暗，整朵云因此有一圈灰描边，像贴纸） */
+        const edgeLit = (1 - thick) * 0.30;
+        let lit = 0.46 + ndl * 0.80 + (0.55 - v) * 0.40 - thick * 0.34 + edgeLit;
         lit = clamp(lit, 0, 1);
         lit = lit * lit * (3 - 2 * lit);
         /* 亮部近纯白微暖，暗部淡蓝灰（拉开层次，避免一片死白） */
-        d[i] = 160 + 95 * lit;
-        d[i + 1] = 176 + 79 * lit;
-        d[i + 2] = 204 + 51 * lit;
-        /* 边缘：自然软过渡（约 2~3px） */
-        d[i + 3] = sstep(TH, TH + 0.10, f) * 255;
+        d[i] = 176 + 79 * lit;
+        d[i + 1] = 190 + 65 * lit;
+        d[i + 2] = 214 + 41 * lit;
+        /* 边缘：自然软过渡，并把边缘透明度压薄 */
+        d[i + 3] = sstep(TH, TH + 0.15, f) * 255;
       }
     }
     g.putImageData(img, 0, 0);
@@ -606,9 +655,10 @@
     else {
       const k = (t - 0.30) / 0.70;
       /* 上段近直壁，下段缓收 → 底部保持粗壮，断口由参差岩柱形成，不出现裙摆 */
-      p = 0.880 - 0.155 * Math.pow(k, 1.85);
+      /* 近直立岩壁：上段几乎垂直，只在最下方收一点，底部保持粗壮（不再是锥形花瓶） */
+      p = 0.885 - 0.072 * Math.pow(k, 2.4);
     }
-    return Math.max(0.60, p);
+    return Math.max(0.78, p);
   }
   const ROCK_H = 10.6;
 
@@ -624,7 +674,7 @@
 
   /* 悬空岩体：层理台阶 + 断裂面 + 破碎岩肋 */
   function buildRockGeo() {
-    const ROWS = 46, SEGS = 120;
+    const ROWS = 48, SEGS = 120;   /* 120/40=3 段/棱、48/6=8 行/层：网格与棱面边界严格对齐 */
     const geo = buildGrid(ROWS, SEGS, (t, af) => {
       const a = af * Math.PI * 2;
       const f = rockProfile(t);
@@ -644,7 +694,7 @@
       const btilt = (0.5 - bfr) * 0.10 * (vnoiseP(bi * 2.3 + 1.0, tSeg * 2.1 + 9.0, 32, 32) - 0.5) * 2.0;
       const bval = h2(bi * 4.7 + 1.9, tSeg * 3.3 + 6.1) - 0.5;
       const damp = sstep(0.0, 0.10, t);
-      const lens = 1 - 0.85 * sstep(0.84, 1.00, t);
+      const lens = 1.0;
       const tip = 1 - sstep(0.90, 1.0, t);
       /* ---- 岩壁形状：三部分叠加，全部平滑（无块常量跳变，避免折纸折线）----
          ① 层理台阶：沿高度交替外凸/内收的岩层平台，是花岗岩崖壁最明显的读法
@@ -653,28 +703,28 @@
       const strata = Math.sin(t * 8.6 + 0.90 * Math.sin(af * 6.283 + 0.7) + fbm(af * 4.0, t * 3.0, 2) * 2.4);
       const shelf = (0.50 + 0.50 * Math.tanh(strata * 3.2)) - 0.5;   /* 近似方波的层台 */
       const gully = 0.0;   /* 已弃用：6 周期竖向大波浪把崖体揉成软泥 */
-      const surf = (fbm(af * 3.0 + 3.0, t * 2.4 + 1.0, 2) - 0.5) * 0.050
-                 + (fbm(af * 5.0 + 9.0, t * 4.0 + 5.0, 2) - 0.5) * 0.022;
-      const surf2 = (fbm(af * 2.0 + 1.0, t * 1.6 + 4.0, 2) - 0.5) * 0.062;
+      const surf = (fbm(af * 3.0 + 3.0, t * 2.4 + 1.0, 2) - 0.5) * 0.080
+                 + (fbm(af * 5.0 + 9.0, t * 4.0 + 5.0, 2) - 0.5) * 0.030;
+      const surf2 = (fbm(af * 2.0 + 1.0, t * 1.6 + 4.0, 2) - 0.5) * 0.095;
       /* 角向分面：把圆截面折成 NF 边棱柱。半径在相邻两角之间线性连接，
          相邻角半径不等 → 面内平直、棱处折角，崖壁才读得出岩石棱角 */
-      const NF = 16;
+      const NF = 40;
       /* 分面角随高度缓慢扭转 → 相邻层的棱不在同一条竖线上（断层错动） */
       /* 按层错动：每层（NL 层）的角点半径 / 扭转角 / 倾角各自跳变 →
          块面平直、层间硬断棱、竖向错缝（断层错动），而不是平滑扭转的软泥柱 */
       const NL = 6;
       const tl = Math.min(NL - 1, Math.floor(t * NL));
-      const layK = 1 - 0.75 * sstep(0.84, 0.99, t);
+      const layK = 1.0;
       const twist = ((h2(tl * 7.3 + 2.0, 4.1) - 0.5) * 0.30 + 0.14 * Math.sin(tl * 2.1)) * layK;
       const fs = af * NF + twist, fi = Math.floor(fs), ff = fs - fi;
       const fiA = ((fi % NF) + NF) % NF, fiB = (fiA + 1) % NF;
-      const colRA = 0.86 + 0.26 * h2(fiA * 3.1 + 5.0, tl * 5.9 + 7.0);
-      const colRB = 0.86 + 0.26 * h2(fiB * 3.1 + 5.0, tl * 5.9 + 7.0);
+      const colRA = 0.91 + 0.18 * h2(fiA * 3.1 + 5.0, tl * 5.9 + 7.0);
+      const colRB = 0.91 + 0.18 * h2(fiB * 3.1 + 5.0, tl * 5.9 + 7.0);
       const colR = colRA + (colRB - colRA) * ff;
-      const ridgeA = (colR - 1.0) * 2.45 * layK;
+      const ridgeA = (colR - 1.0) * 2.55 * layK;   /* 棱面半径差：几何棱面的明暗对比来源 */
       const depthK = 0.62 + 0.56 * t;
       const gK = 1.0;
-      const rK = 1 - 0.70 * sstep(0.82, 0.99, t);   /* 分面延续到底部，仅末端略收 */
+      const rK = 1.0;   /* 分面一直延续到底部 */
       const colI = Math.floor(af * 4.0) % 4;
       const rawOff = (surf + surf2 + gully * 1.10 * gK + ridgeA * rK * 1.15) * depthK;
       /* 瀑布带内只保留向内凹（水帘贴更紧），向外凸起压平 */
@@ -690,10 +740,13 @@
       const colH = h2(colI * 2.7 + 1.0, 6.4) * (1 - colWp)
                  + h2(((colI + 1) % 4) * 2.7 + 1.0, 6.4) * colWp;
       const colF = Math.abs(af - 0.5) * 2.0;   /* 0 在瀑布正后方 */
-      const hang = (0.04 + 0.60 * colH) * sstep(0.86, 1.0, t) * sstep(0.06, 0.26, colF);
+      const hang = 0.0;   /* 逐列下垂会在崖底拉出尖刺与斜向细丝，已停用 */
       const y = ROCK_TOP_Y - ROCK_H * t - hang
               + (surf * 0.30 + surf2 * 0.16) * fallDamp * (0.25 + 0.75 * t) * lens;
-      return [x, y, z, af * 7.0 + 0.0 * t, t * 2.0];
+      /* UV：周向 4 次、竖向 1 次（整数重复，无接缝）；
+         此前 7x2 次重复把贴图里 15~17 周期的细节压到每段网格 1 周期以下，
+         产生斜向划痕状摩尔纹（拉丝金属感），降到 4x1 后纹理重新可分辨且各向同性 */
+      return [x, y, z, af * 4.0 + 0.0 * t, t * 1.0];
     }, true);
 
     /* 块内法线统一：buildGrid 的 computeVertexNormals 会把相邻块的法线抹平，
@@ -703,12 +756,12 @@
       const nrm = geo.attributes.normal;
       const nb = CLIFF_NB, COLS = SEGS + 1;
       /* 与几何位移完全同源的棱面分组：16 棱 x 6 层 */
-      const NFn = 16, NLn = 6;
+      const NFn = 40, NLn = 6;
       const keyOf = (i, j) => {
         const t = i / ROWS;
         const af = (j % SEGS) / SEGS;     /* j=SEGS 与 j=0 同面，接缝不裂 */
         const tln = Math.min(NLn - 1, Math.floor(t * NLn));
-        const layKn = 1 - 0.75 * sstep(0.84, 0.99, t);
+        const layKn = 1.0;
         const twistn = ((h2(tln * 7.3 + 2.0, 4.1) - 0.5) * 0.30 + 0.14 * Math.sin(tln * 2.1)) * layKn;
         const fsn = af * NFn + twistn, fin = Math.floor(fsn);
         const fiAn = ((fin % NFn) + NFn) % NFn;
@@ -733,11 +786,14 @@
           /* 硬棱：面内统一取面法线，掺 15% 网格法线保留细微起伏；
              崖底（分面已淡出）恢复纯网格法线 */
           let nx = mx, ny = my, nz = mz;
-          const wHard = 1 - sstep(0.72, 0.94, i / ROWS);
+          /* 1 = 块内平均法线：块面平直、块间硬断棱（几何棱角由 ridgeA 提供）；
+             0 = 纯网格法线：几何位移是低频 fbm，面法线仍光滑 → 黏土感 */
+          const wHard = 1.0;
           if (wHard > 0.001) {
-            nx = mx * (1 - 0.85 * wHard) + ax * 0.85 * wHard;
-            ny = my * (1 - 0.85 * wHard) + ay * 0.85 * wHard;
-            nz = mz * (1 - 0.85 * wHard) + az * 0.85 * wHard;
+            const wF = 0.86 * wHard;
+            nx = mx * (1 - wF) + ax * wF;
+            ny = my * (1 - wF) + ay * wF;
+            nz = mz * (1 - wF) + az * wF;
           }
           const nl = Math.hypot(nx, ny, nz) || 1;
           nrm.setXYZ(k, nx / nl, ny / nl, nz / nl);
@@ -771,19 +827,20 @@
           const bn2 = vnoiseP(bi * 3.1 + 2.0, tSeg * 2.7 + 5.0, 32, 32);
           /* 平滑风化：大尺度 fbm + 纵向水渍（不是按块跳变） */
           const wA = fbm(af * 2.6 + 2.0, t * 2.2 + 7.0, 2);
-          const wStreak = fbm(af * 6.0 + 4.0, t * 1.3 + 1.0, 2);
+          const wStreak = fbm(af * 11.0 + 4.0, t * 0.9 + 1.0, 3);
           const sBand = Math.sin(t * 8.6 + 0.90 * Math.sin(af * 6.283 + 0.7) + fbm(af * 4.0, t * 3.0, 2) * 2.4);
           const sShelf = (0.50 + 0.50 * Math.tanh(sBand * 3.2)) - 0.5;
           /* 棱面独立明暗：与几何分面 NF/NL 同源，让每块岩面读成不同的断块 */
-          const NFv = 16, NLv = 6;
+          const NFv = 40, NLv = 6;
           const tlv = Math.min(NLv - 1, Math.floor(t * NLv));
-          const layKv = 1 - 0.75 * sstep(0.84, 0.99, t);
+          const layKv = 1.0;
           const twistv = ((h2(tlv * 7.3 + 2.0, 4.1) - 0.5) * 0.30 + 0.14 * Math.sin(tlv * 2.1)) * layKv;
           const fsv = af * NFv + twistv, fiv = Math.floor(fsv);
           const fiAv = ((fiv % NFv) + NFv) % NFv;
-          const fShade = (h2(fiAv * 2.3 + 1.0, tlv * 4.1 + 3.0) - 0.5) * 2.0;
-          const streakK = 1 - sstep(0.66, 0.94, t);   /* 崖底半径小，角向波纹会被压成放射细纹 */
-          let v = 0.60 + wA * 0.44 + (wStreak - 0.5) * 0.16 * streakK + fShade * 0.22 * layKv;
+          const fShade = Math.max(-0.55, Math.min(0.55, (h2(fiAv * 2.3 + 1.0, tlv * 4.1 + 3.0) - 0.5) * 2.0));
+          const streakK = 1.0;   /* 底部不再收分，无需压暗纵向水渍 */
+          const bA = Math.max(0.40, Math.pow(clamp(bn, 0.0, 1.0), 0.72));
+          let v = 0.93 + wA * 0.02 + fShade * 0.70 * layKv + (bA - 0.62) * 0.46 + (bn2 - 0.5) * 0.26;
           /* 块边暗缝：块与块的交界处压暗（横向 + 竖向），给出不靠法线的硬棱线。
              这是"融化的蜡"到"断开的岩石"之间最关键的一步。 */
           const bfrx = bfx - biF;
@@ -804,9 +861,9 @@
           const wet = 1 - sstep(0.0, 0.10, t);
           /* 冷暖：bn 大的块偏暖（阳光照到的干岩面），小的偏冷青 */
           const warm = (bn - 0.5) * 2.0;
-          col[k++] = v * (0.995 + warm * 0.055 - wet * 0.05);
-          col[k++] = v * (0.992 + warm * 0.018 + wet * 0.02);
-          col[k++] = v * (0.985 - warm * 0.050 - wet * 0.04);
+          col[k++] = v * clamp(1.0 + warm * 0.085 - wet * 0.05, 0.4, 1.15);
+          col[k++] = v * clamp(1.0 + warm * 0.030 + wet * 0.02, 0.4, 1.15);
+          col[k++] = v * clamp(1.0 - warm * 0.075 - wet * 0.04, 0.4, 1.15);
         }
       }
       geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
@@ -829,9 +886,30 @@
       map: TEX.dirt.map, bumpMap: TEX.dirt.bump, bumpScale: 0.7, roughness: 1, color: 0x6d6252,
     });
     const rockMat = new THREE.MeshStandardMaterial({
-      map: TEX.rock.map, bumpMap: TEX.rock.bump, bumpScale: 0.50,
+      map: TEX.rock.map, bumpMap: TEX.rock.bump, bumpScale: 0.46,
       roughness: 0.97, color: 0xdcd9d3, vertexColors: true,
     });
+    /* 屏幕尺度花岗岩细粒：贴图在 4x1 UV 下被 mipmap 糊掉，这里直接在着色器按像素补
+       细粒（双频硬噪声）+ 黑云母暗点 + 石英亮点。u tile ~115px、v tile ~300px，
+       故 v 向频率约为 u 的 2.6 倍才能各向同性。 */
+    /* 花岗岩细粒：贴图在 4x1 UV 下被 mipmap 糊平，这里在着色器里按屏幕尺度补。
+       用带旋转的平滑值噪声（非硬格哈希，避免出现方格砖纹），双频叠加 + 稀疏黑云母。
+       u tile ~115px、v tile ~300px → v 向频率取 u 的 2.6 倍才各向同性。 */
+    rockMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", [
+        "#include <common>",
+        "float rkH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+        "float rkVN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(rkH(i), rkH(i+vec2(1.0,0.0)), f.x), mix(rkH(i+vec2(0.0,1.0)), rkH(i+vec2(1.0,1.0)), f.x), f.y); }",
+      ].join("\n"));
+      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", [
+        "#include <map_fragment>",
+        "vec2 rp = gl_FragCoord.xy;",
+        "float rkG = rkVN(rp * 0.34) * 0.50 + rkVN(rp * 0.72 + 7.3) * 0.32 + rkVN(rp * 0.19 + 3.1) * 0.18 - 0.5;",
+        "diffuseColor.rgb *= 1.0 + rkG * 0.46;",
+        "float rkD = rkVN(rp * 0.42 + 11.7);",
+        "diffuseColor.rgb *= 1.0 - smoothstep(0.82, 0.97, rkD) * 0.14;",
+      ].join("\n"));
+    };
     const rockFlatMat = new THREE.MeshStandardMaterial({
       map: TEX.rock.map, bumpMap: TEX.rock.bump, bumpScale: 0.8,
       roughness: 0.97, color: 0xbdb2a4, flatShading: true,
@@ -928,11 +1006,11 @@
     }
   }/* ---------- 池塘与瀑布 ---------- */
   function buildPond(parent) {
-    const bedMat = new THREE.MeshStandardMaterial({ color: 0x0e2321, roughness: 1 });
+    const bedMat = new THREE.MeshStandardMaterial({ color: 0x161a14, roughness: 1 });
     const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 48), bedMat);
     bed.rotation.x = -Math.PI / 2;
     /* 池底：藏在水面之内，否则从斜角会看到池底盘的一圈亮边 */
-    bed.scale.set(POND.rx * 0.88, POND.rz * 0.88, 1);
+    bed.scale.set(POND.rx * 0.66, POND.rz * 0.66, 1);
     bed.position.set(POND.x, -0.16, POND.z);
     bed.receiveShadow = true;
     parent.add(bed);
@@ -941,8 +1019,8 @@
       transparent: true, depthWrite: false,
       uniforms: {
         uTime: { value: 0 },
-        sky: { value: new THREE.Color(0x7fb8e0) },
-        deep: { value: new THREE.Color(0x143440) },
+        sky: { value: new THREE.Color(0x86b6c6) },
+        deep: { value: new THREE.Color(0x235650) },
         sunDir: { value: SUN_DIR.clone() },
       },
       vertexShader:
@@ -974,33 +1052,33 @@
         "  vec3 n = normalize(vec3((dwA * 9.0 + dwC * 5.0), 1.0, (dwB * 9.0 - dwA * 5.0)));",
         "  vec3 v = normalize(cameraPosition - vP);",
         "  float ndv = max(dot(n, v), 0.0);",
-        "  float fres = pow(1.0 - ndv, 4.5);",
+        "  float fres = pow(1.0 - ndv, 1.7);",
         "  vec3 l = normalize(sunDir);",
         "  vec3 hh = normalize(l + v);",
         "  float spec = pow(max(dot(n, hh), 0.0), 260.0);",
         "  /* 深浅：边缘浅（能看到岸边），中心深；水体偏绿褐而不是蓝瓷 */",
         "  float depth = smoothstep(0.0, 1.0, 1.0 - r);",
         "  float farK = smoothstep(-0.55, 0.55, -p.y);",
-        "  vec3 shallow = vec3(0.14, 0.21, 0.16);",
-        "  vec3 mid = vec3(0.035, 0.095, 0.095);",
+        "  vec3 shallow = vec3(0.300, 0.318, 0.196);",
+        "  vec3 mid = vec3(0.125, 0.212, 0.182);",
         "  vec3 base = mix(shallow, mid, smoothstep(0.05, 0.75, depth));",
-        "  base = mix(base, deep, smoothstep(0.40, 0.95, depth) * 0.78);",
+        "  base = mix(base, deep, smoothstep(0.40, 0.95, depth) * 0.62);",
         "  /* 天空反射降低，避免整面发蓝 */",
         "  /* 掠射反光只在中部，不让岸缘出现一整圈亮蓝月牙 */",
-        "  float fresEdge = 1.0 - smoothstep(0.72, 1.0, r);",
+        "  float fresEdge = 1.0 - smoothstep(0.42, 0.86, r);",
         "  /* 反射被波纹打散：只有局部波面把天空反进眼里，其余仍是深色水体 */",
         "  float rgl = smoothstep(0.30, 0.88, wB * 0.55 + wC * 0.45);",
-        "  float refl = clamp((fres * 0.10 * (0.30 + 0.70 * rgl) + 0.012 + farK * 0.02) * fresEdge, 0.0, 0.26);",
+        "  float refl = clamp((fres * 0.20 * (0.35 + 0.65 * rgl) + 0.105 + farK * 0.070) * fresEdge, 0.0, 0.52);",
         "  vec3 c = mix(base, sky, refl);",
-        "  c += vec3(1.0, 0.97, 0.90) * spec * 3.4;",
-        "  /* 碎光：细波纹的高光点 */",
-        "  float gl = smoothstep(0.62, 0.86, wC) * (0.40 + 0.60 * farK);",
-        "  c += vec3(0.86, 0.93, 0.98) * gl * 0.30;",
+        "  c += vec3(1.0, 0.97, 0.90) * spec * 0.85;",
+        "  /* 碎光：细波纹的高光点，阈值更高、强度更低，不再出现白色雪点 */",
+        "  float gl = smoothstep(0.78, 0.98, wB) * smoothstep(0.55, 0.95, wC) * (0.40 + 0.60 * farK);",
+        "  c += vec3(0.80, 0.90, 0.96) * gl * 0.07;",
         "  /* 岸线：贴着水边的湿泥色，并让不透明度提前淡出，避免硬边塑料片 */",
-        "  float shore = smoothstep(0.80, 0.99, r);",
-        "  c = mix(c, vec3(0.17, 0.20, 0.14), shore * 0.90);",
+        "  float shore = smoothstep(0.78, 0.97, r);",
+        "  c = mix(c, vec3(0.215, 0.260, 0.190), shore * 0.55);",
         "  /* 岸缘顺着噪声边缘碎化，alpha 提前淡到 0，不再是一圈硬塑料边 */",
-        "  float a = 1.0 - smoothstep(0.72, 0.985, r + (nzA - 0.5) * 0.10);",
+        "  float a = 1.0 - smoothstep(0.70, 0.965, r + (nzA - 0.5) * 0.10);",
         "  gl_FragColor = vec4(c, a * 0.93);",
         "}",
       ].join("\n"),
@@ -1011,11 +1089,41 @@
     pond.position.set(POND.x, -0.06, POND.z);
     parent.add(pond);
 
-    /* 睡莲叶：极暗绿（r150 材质色为线性值，0x1d3a22 会被提亮成浅绿） */
+    /* 睡莲叶：贴图带叶脉、径向明暗与柔化边缘（不再是一块硬边纯色片） */
+    const padTex = (function () {
+      const cv = document.createElement("canvas"); cv.width = cv.height = 128;
+      const g = cv.getContext("2d");
+      const img = g.createImageData(128, 128);
+      for (let yy = 0; yy < 128; yy++) for (let xx = 0; xx < 128; xx++) {
+        const u = xx / 63.5 - 1, w = yy / 63.5 - 1;
+        const r = Math.sqrt(u * u + w * w);
+        const i = (yy * 128 + xx) * 4;
+        /* 叶脉：从中心放射，按角度分布 11 条淡脉 + 细频率纹理 */
+        const ang = Math.atan2(w, u);
+        const vein = Math.pow(Math.abs(Math.sin(ang * 5.5 + 0.3)), 10.0);
+        const fine = fbm(u * 5.0 + 2.0, w * 5.0 + 4.0, 2);
+        const rad = Math.max(0.0, 1.0 - r);
+        /* 中心偏黄绿、边缘偏深青，叶脉略亮 */
+        let rr0 = 0.052 + rad * 0.050 + vein * 0.075 * (0.35 + rad) + (fine - 0.242) * 0.030;
+        let gg0 = 0.138 + rad * 0.108 + vein * 0.130 * (0.35 + rad) + (fine - 0.242) * 0.065;
+        let bb0 = 0.058 + rad * 0.044 + vein * 0.070 * (0.35 + rad) + (fine - 0.242) * 0.026;
+        /* 边缘 0.90→1.0 半透明渐隐，消除硬切轮廓 */
+        const al = 1.0 - sstep(0.90, 1.0, r + (fine - 0.242) * 0.10);
+        img.data[i] = Math.max(0, Math.min(255, rr0 * 255));
+        img.data[i + 1] = Math.max(0, Math.min(255, gg0 * 255));
+        img.data[i + 2] = Math.max(0, Math.min(255, bb0 * 255));
+        img.data[i + 3] = Math.max(0, Math.min(255, al * 255));
+      }
+      g.putImageData(img, 0, 0);
+      const t = new THREE.CanvasTexture(cv);
+      t.encoding = THREE.sRGBEncoding; t.needsUpdate = true;
+      return t;
+    })();
     const padMat = new THREE.MeshStandardMaterial({
-      color: 0x07140b, roughness: 1, side: THREE.DoubleSide,
+      map: padTex, transparent: true, alphaTest: 0.04, depthWrite: false,
+      roughness: 1.0, side: THREE.DoubleSide,
     });
-    const padGeo = new THREE.CircleGeometry(1, 24, 0.32, 5.64);
+    const padGeo = new THREE.CircleGeometry(1, 28, 0.32, 5.64);
     for (let i = 0; i < 7; i++) {
       const a = rnd() * 6.283;
       const rad = Math.sqrt(rnd()) * 0.70;
@@ -1066,8 +1174,8 @@
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       uniforms: {
         uTime: { value: 0 },
-        sky: { value: new THREE.Color(0xa8cadb) },
-        deep: { value: new THREE.Color(0x1a3f36) },
+        sky: { value: new THREE.Color(0x6d8fa2) },
+        deep: { value: new THREE.Color(0x22504a) },
         sunDir: { value: SUN_DIR.clone() },
       },
       vertexShader:
@@ -1086,37 +1194,48 @@
         "  float wob = 0.13 * sin(t * 17.0 + 0.7) + 0.07 * sin(t * 39.0 - 2.1);",
         "  float cx = abs(u - 0.5 + wob * 0.5) * 2.0;",
         "  float tt = uTime;",
-        "  /* 顺流方向的波纹（沿 t 滚动） */",
-        "  vec2 g = vec2(0.0);",
-        "  g += vec2(cos(t * 26.0 - tt * 3.2 + u * 7.0), 0.0) * 0.55;",
-        "  g += vec2(cos(t * 52.0 - tt * 5.1 - u * 11.0), cos(t * 31.0 - tt * 2.6)) * 0.30;",
-        "  vec3 n = normalize(vec3(-g.x * 0.24, 1.0, -g.y * 0.20));",
+        "  /* 溪面法线：顺流拉伸的值噪声（不是规则 cos 网格），有限差分求梯度 */",
+        "  float n1 = vn2(vec2(u * 7.0 + 0.5, t * 26.0 - tt * 2.8));",
+        "  float n2 = vn2(vec2(u * 13.0 - 2.0, t * 52.0 - tt * 4.6));",
+        "  float n3 = vn2(vec2(u * 23.0 + 4.0, t * 86.0 - tt * 6.4));",
+        "  float e = 0.012;",
+        "  float n1x = vn2(vec2((u + e) * 7.0 + 0.5, t * 26.0 - tt * 2.8)) - n1;",
+        "  float n1t = vn2(vec2(u * 7.0 + 0.5, (t + e) * 26.0 - tt * 2.8)) - n1;",
+        "  float n3x = vn2(vec2((u + e) * 23.0 + 4.0, t * 86.0 - tt * 6.4)) - n3;",
+        "  vec3 n = normalize(vec3(-n1x * 5.2 - n3x * 3.4, 1.0, -n1t * 4.6));",
         "  vec3 v = normalize(cameraPosition - vP);",
-        "  float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);",
+        "  float ndv = max(dot(n, v), 0.0);",
+        "  float fres = pow(1.0 - ndv, 4.2);",
         "  vec3 l = normalize(sunDir);",
         "  vec3 hh = normalize(l + v);",
-        "  float spec = pow(max(dot(n, hh), 0.0), 200.0);",
-        "  /* 深青绿的水色：只有掠射角才反射天光，正看是能透见溪床的暗色 */",
-        "  /* 溪水：青绿水色打底，掠射角与波峰才反天光（正看就铺天光会成蓝塑料） */",
-        "  vec3 c = mix(deep, sky, clamp(fres * 0.46 + 0.22, 0.0, 0.78));",
-        "  c += vec3(1.0, 0.97, 0.9) * spec * 1.6;",
+        "  float spec = pow(max(dot(n, hh), 0.0), 180.0);",
+        "  /* 溪水：深青绿打底（能透见溪床），只有掠射角 + 波峰断片才反天光 */",
+        "  vec3 shallowC = vec3(0.330, 0.400, 0.300);",
+        "  vec3 midC = vec3(0.165, 0.265, 0.235);",
+        "  float depthK = smoothstep(0.15, 0.92, 1.0 - cx);",
+        "  vec3 c = mix(shallowC, midC, depthK * 0.85);",
+        "  float rgl = smoothstep(0.34, 0.88, n1 * 0.55 + n2 * 0.45);",
+        "  float refl = clamp(fres * 0.26 * (0.30 + 0.70 * rgl) + 0.020, 0.0, 0.18);",
+        "  c = mix(c, sky * 0.60, refl);",
+        "  c += vec3(1.0, 0.97, 0.90) * spec * 2.6;",
         "  /* 细碎白沫：只在很窄的顺流丝上出现，绝不铺成白带 */",
         "  float f1 = vn2(vec2(u * 11.0 + t * 3.0, t * 46.0 - tt * 2.6));",
-        "  float foam = smoothstep(0.80, 0.96, f1) * smoothstep(0.30, 0.90, t);",
-        "  /* 溪心清、岸边浑浊：中心的 alpha 更低，让溪床和石头透上来 */",
-        "  float centre = 1.0 - smoothstep(0.0, 0.55, cx);",
-        "  c = mix(c, vec3(0.90, 0.95, 0.97), foam * 0.30);",
+        "  float foam = smoothstep(0.84, 0.97, f1) * smoothstep(0.30, 0.90, t);",
+        "  c = mix(c, vec3(0.86, 0.92, 0.95), foam * 0.34);",
         "  /* 岸边颜色加深成湿泥，透明度沿横向平滑淡出 */",
         "  float shore = smoothstep(0.60, 0.96, cx);",
-        "  c = mix(c, vec3(0.15, 0.20, 0.16), shore * 0.62);",
-        "  /* 顺流反光带：水面不是均匀一片，而是被波纹切成明暗条 */",
-        "  float streak = vn2(vec2(u * 9.0 + 2.0, t * 34.0 - tt * 2.4)) * 0.65 + vn2(vec2(u * 21.0, t * 60.0 - tt * 3.7)) * 0.35;",
-        "  float glint = smoothstep(0.62, 0.92, streak) * (1.0 - 0.55 * cx);",
-        "  c += vec3(0.62, 0.74, 0.78) * glint * 0.40;",
-        "  /* 岸边一线湿石深边：让水与草地之间有明确分界，不是雾一样散开 */",
-        "  float wetLine = smoothstep(0.72, 0.94, cx);",
-        "  c = mix(c, vec3(0.13, 0.17, 0.14), wetLine * 0.55);",
-        "  float alpha = (1.0 - smoothstep(0.66, 0.97, cx)) * mix(0.66, 0.92, shore);",
+        "  c = mix(c, vec3(0.520, 0.560, 0.470), shore * 0.55);",
+        "  /* 顺流反光带：水面被波纹切成明暗条 + 细碎亮点 */",
+        "  float streak = n1 * 0.60 + n2 * 0.40;",
+        "  float glint = smoothstep(0.62, 0.92, streak) * (1.0 - 0.45 * cx);",
+        "  c += vec3(0.62, 0.74, 0.78) * glint * 0.30;",
+        "  float sp = smoothstep(0.90, 0.99, n3) * (1.0 - 0.60 * cx);",
+        "  c += vec3(0.86, 0.93, 0.97) * sp * 0.16;",
+        "  /* 岸边一线湿石深边：让水与草地之间有明确分界 */",
+        "  float wetLine = 0.0;",
+        "  c = mix(c, vec3(0.11, 0.15, 0.12), wetLine * 0.60);",
+        "  float alpha = (1.0 - smoothstep(0.52, 0.98, cx)) * mix(0.92, 0.40, shore);",
+        "  alpha *= 0.62 + 0.38 * smoothstep(0.20, 0.75, streak + 0.25);",
         "  alpha += foam * 0.05;",
         "  alpha *= (1.0 - smoothstep(0.992, 1.0, t)) * smoothstep(0.0, 0.075, t);",
         "  gl_FragColor = vec4(c, alpha);",
@@ -1130,14 +1249,9 @@
   }
 
   function fallShaderMat() {
-    /* 瀑布着色器 v2（r245）：
-       旧版的问题是把水帘当成一块纹理贴在一个梯形上，于是无论怎么调都像"半透明白布"。
-       真实瀑布的可读特征是：
-         ① 竖向水线（不是横向条纹）—— 用各向异性拉伸的脊状噪声，线的粗细/间距/连续度都不规则
-         ② 粗细层次 —— 少数粗水柱（亮、实）+ 大量细丝（半透明）+ 股间透出岩壁（接近透明）
-         ③ 亮度来自"水的厚度"：厚=白沫、薄=青灰透光；边缘更薄、更碎
-         ④ 越往下越散：水帘张开、丝流被扯碎、末端化雾淡出
-       uTime 只用于让丝流缓慢下移，不做任何高频闪烁（远景别名）。 */
+    /* 瀑布着色器 v4：半透水膜 + 亮白水股 + 股间暗缝。
+       厚度 thick 决定亮度与不透明度；股间 st→0 时 alpha 接近 0，透出岩壁；
+       顶缘落水口连续最白；底部渐碎化雾。 */
     return new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       uniforms: { uTime: { value: 0 } },
@@ -1146,81 +1260,90 @@
       fragmentShader: [
         "uniform float uTime; varying vec2 vUv;",
         "float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
-        "float h11(float n){ return fract(sin(n * 127.1 + 311.7) * 43758.5453); }",
         "float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h21(i), h21(i+vec2(1.0,0.0)), f.x), mix(h21(i+vec2(0.0,1.0)), h21(i+vec2(1.0,1.0)), f.x), f.y); }",
         "void main(){",
         "  float y = vUv.y;",
-        "  float x = vUv.x;",
-        "  float px = x - 0.5;",
-        "  float cx = abs(px) * 2.0;",
+        "  float cx = abs(vUv.x - 0.5) * 2.0;",
         "  float t = uTime;",
-        "  /* 水帘越往下越张开 */",
-        "  float spread = 0.30 + 0.32 * y;",
-        "  float q = px / max(spread, 0.01);",
-        "  float qn = q;",
-        "  /* 主水股：少数几股各自蛇行摆动、宽窄不一的丝流（不再用等距条纹噪声） */",
-        "  float body = 0.0;",
-        "  for (int i = 0; i < 14; i++) {",
-        "    float fi = float(i);",
-        "    float r1 = h11(fi * 3.7 + 1.3);",
-        "    float r2 = h11(fi * 7.1 + 5.2);",
-        "    float r3 = h11(fi * 11.3 + 2.9);",
-        "    float x0 = (r1 * 2.0 - 1.0) * 0.92;",
-        "    float amp = 0.04 + 0.09 * r2;",
-        "    float frq = 2.0 + 2.8 * r3;",
-        "    float cen = x0 + amp * sin(r2 * 6.28 + y * frq - t * 0.55) * (0.30 + 1.25 * y)",
-        "              + 0.022 * sin(y * 21.0 + r1 * 40.0 - t * 2.4) * (0.30 + 1.10 * y);",
-        "    float widS = (0.105 + 0.175 * r3) * (0.46 + 1.20 * y) * (0.70 + 0.60 * vn(vec2(fi * 5.3 + 4.0, y * 9.0 - t * 2.1)));",
-        "    float d = abs(q - cen) / max(widS, 0.001);",
-        "    float prof = 1.0 - smoothstep(0.30, 1.0, d);",
-        "    float seg = 0.22 + 0.78 * smoothstep(0.30, 0.82, vn(vec2(fi * 13.1 + 2.0, y * 26.0 - t * 4.8)) * 0.62 + vn(vec2(fi * 5.7 + 9.0, y * 11.0 - t * 3.1)) * 0.38);",
-        "    body += prof * (0.42 + 0.58 * r1) * seg;",
-        "  }",
-        "  body = clamp(body, 0.0, 1.55);",
-        "  /* 细丝：沿流向拉长的细纹，叠在股面上 */",
-        "  float f1 = vn(vec2(q * 17.0 + 1.5, y * 5.2 - t * 2.6));",
-        "  float f2 = vn(vec2(q * 31.0 + 5.5, y * 9.0 - t * 3.8));",
-        "  float fil = smoothstep(0.42, 0.82, f1) * 0.60 + smoothstep(0.46, 0.86, f2) * 0.40;",
-        "  /* 极薄的连续水膜：股外仍有一点水光，但基本透出岩壁 */",
-        "  float film = smoothstep(0.42, 0.86, vn(vec2(q * 3.4 + 8.0, y * 3.6 - t * 0.9)) * 0.6 + vn(vec2(q * 7.5 + 2.0, y * 7.0 - t * 1.4)) * 0.4);",
-        "  float thick = body * (0.50 + 0.70 * fil) + film * 0.12 * (0.40 + 0.60 * fil);",
-        "  thick *= 0.70 + 0.55 * vn(vec2(q * 3.1 + 6.0, y * 2.4 - t * 0.9));",
-        "  /* 边界：随高度轻微收放 + 噪声扰动，边缘碎裂 */",
-        "  float widE = 0.94 - 0.02 * y + 0.05 * sin(y * 3.4 + 0.6) + (vn(vec2(q * 1.3 + 2.2, y * 1.2 + 0.3)) - 0.5) * 0.14;",
-        "  float cxn = cx / max(widE, 0.25);",
-        "  float edgeWob = (vn(vec2(q * 5.0 + 1.1, y * 3.2 - t * 0.8)) - 0.5) * 0.22;",
-        "  float edge = 1.0 - smoothstep(0.82 + edgeWob, 1.06 + edgeWob, cxn);",
-        "  float dissolve = smoothstep(0.74, 0.99, y);",
-        "  thick *= 1.0 - 0.30 * dissolve;",
-        "  edge *= 1.0 - 0.26 * dissolve;",
-        "  vec3 thinC  = vec3(0.360, 0.470, 0.570);",
-        "  vec3 midC   = vec3(0.660, 0.780, 0.860);",
-        "  vec3 thickC = vec3(0.870, 0.920, 0.960);",
-        "  vec3 col = mix(thinC, midC, smoothstep(0.06, 0.46, thick));",
-        "  col = mix(col, thickC, smoothstep(0.42, 0.86, thick));",
-        "  float lit = 0.5 - x;",
-        "  col = mix(col, col * vec3(1.05, 1.02, 0.97), smoothstep(0.0, 0.42, lit) * 0.80);",
-        "  col = mix(col, col * vec3(0.80, 0.87, 0.97), smoothstep(0.0, 0.42, -lit) * 0.80);",
-        "  float lip = 1.0 - smoothstep(0.0, 0.070, y);",
-        "  col = mix(col, vec3(0.500, 0.630, 0.720), lip * 0.55);",
-        "  float alpha = edge * clamp(thick * 1.62 - 0.06, 0.0, 1.0) * (0.54 + 0.46 * smoothstep(0.26, 0.80, thick));",
-        "  alpha *= mix(0.72, 1.0, smoothstep(0.0, 0.055, y));",
-        "  /* 底部雾化：噪声云团取代实体水帘，向上渐渐接管 */",
-        "  float mist = smoothstep(0.76, 1.00, y);",
-        "  float mn = vn(vec2(qn * 2.6 + 5.0, y * 5.4 - t * 0.52));",
-        "  float mn2 = vn(vec2(qn * 7.5 + 2.0, y * 11.0 - t * 0.86));",
-        "  float mw = mn * 0.58 + mn2 * 0.42;",
-        "  float fog = (1.0 - smoothstep(0.26, 1.24, cx)) * mist * (0.10 + 0.90 * smoothstep(0.34, 0.80, mw));",
-        "  fog *= smoothstep(0.16, 0.62, mw);",
-        "  col = mix(col, vec3(0.930, 0.955, 0.980), fog * 0.92);",
-        "  alpha = mix(alpha, fog * 0.40 + alpha * 0.18, mist);",
-        "  /* 底部淡出：沿噪声参差消散，不再是水平直线切口 */",
-        "  float fadeN = vn(vec2(qn * 4.2 + 7.0, y * 4.6 - t * 0.60));",
-        "  float fadeN2 = vn(vec2(qn * 9.5 + 2.0, y * 9.0 - t * 1.05));",
-        "  float fadeK = fadeN * 0.62 + fadeN2 * 0.38;",
-        "  alpha *= 1.0 - smoothstep(0.74 + 0.19 * fadeK, 1.0, y);",
-        "  alpha *= smoothstep(0.0, 0.018, y);",
-        "  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));",
+        "  float wv = 0.80 + 0.32 * y + 0.05 * sin(y * 3.1 + 0.6) + (vn(vec2(cx * 1.6 + 3.0, y * 1.1 + 0.4)) - 0.5) * 0.16;",
+        "  float e = cx / max(wv, 0.2);",
+        "  float eWob = (vn(vec2(cx * 2.4 + 7.0, y * 1.5 - t * 0.35)) - 0.5) * 0.34 + (vn(vec2(cx * 5.0 + 1.1, y * 2.6 - t * 0.5)) - 0.5) * 0.30 + (vn(vec2(cx * 12.0 + 3.0, y * 5.4 - t * 0.9)) - 0.5) * 0.22;",
+        "  float edge = 1.0 - smoothstep(0.52 + eWob, 1.04 + eWob, e);",
+        "  float bend = 0.045 * sin(y * 5.2 + cx * 3.4) + 0.030 * sin(y * 9.1 - cx * 2.2 + 1.1);",
+        "  float wq = cx + bend + (vn(vec2(cx * 2.0 + 1.0, y * 1.2 - t * 0.45)) - 0.5) * 0.16 + (vn(vec2(cx * 0.9 + 6.0, y * 0.55 - t * 0.20)) - 0.5) * 0.20;",
+        "  float f1 = vn(vec2(wq * 2.3 + 4.0, y * 0.80 - t * 0.85));",
+        "  float f2 = vn(vec2(wq * 4.4 + 2.0, y * 1.30 - t * 1.25));",
+        "  float f3 = vn(vec2(wq * 8.8 + 9.0, y * 1.85 - t * 1.80));",
+        "  float f4 = vn(vec2(wq * 19.0 + 5.0, y * 2.60 - t * 2.40));",
+        "  float strand = f1 * 0.36 + f2 * 0.30 + f3 * 0.22 + f4 * 0.12;",
+        "  float breat = 0.70 + 0.46 * vn(vec2(wq * 2.6 + 3.0, y * 2.2 - t * 1.7));",
+        "  float sheet = vn(vec2(cx * 2.1 + 8.0, y * 1.5 - t * 0.55));",
+        "  float film = 0.31 + 0.27 * sheet;",
+        "  float st = smoothstep(0.32, 0.68, strand * breat);",
+        "  float fine = vn(vec2(wq * 21.0 + 4.0, y * 1.5 - t * 1.7)) * 0.60 + vn(vec2(wq * 41.0 + 1.0, y * 2.6 - t * 2.6)) * 0.40;",
+        "  float r1 = vn(vec2(wq * 27.0 + 3.0, y * 0.62 - t * 1.9));",
+        "  float r2 = vn(vec2(wq * 54.0 + 8.0, y * 0.95 - t * 3.1));",
+        "  float silk = pow(smoothstep(0.56, 0.92, r1 * 0.62 + r2 * 0.38), 1.6) * 0.55;",
+        "  float froth = smoothstep(0.66, 0.94, vn(vec2(wq * 24.0 + 1.0, y * 2.9 - t * 3.0)) * 0.6 + vn(vec2(wq * 48.0 + 4.0, y * 4.6 - t * 4.0)) * 0.4);",
+        "  float fil = vn(vec2(wq * 34.0 + 2.0, y * 0.85 - t * 2.1)) * 0.62 + vn(vec2(wq * 58.0 + 7.0, y * 1.25 - t * 3.0)) * 0.38;",
+        "  float thread = smoothstep(0.58, 0.86, fil);",
+        "  float sxb = (cx + 1.0) * 0.5 * 23.0 + (vn(vec2(cx * 3.1 + 4.0, y * 1.3 + 1.0)) - 0.5) * 3.4 + (vn(vec2(cx * 7.3 + 2.0, y * 2.2)) - 0.5) * 1.6;",
+        "  float si = floor(sxb);",
+        "  float sf = fract(sxb);",
+        "  float hA = h21(vec2(si, 1.7));",
+        "  float hB = h21(vec2(si, 9.3));",
+        "  float sWob = 0.20 * sin(y * 2.6 + si * 1.7) + 0.11 * sin(y * 4.9 - si * 0.9 + 1.1);",
+        "  float sCen = 0.5 + (hA - 0.5) * 0.6 + sWob;",
+        "  float sWid = 0.15 + 0.38 * hB;",
+        "  float hair = 1.0 - smoothstep(0.0, sWid, abs(sf - sCen));",
+        "  float sFlow = 0.62 + 0.50 * vn(vec2(si * 3.1, y * 3.4 - t * 2.8));",
+        "  float hairS = hair * (0.40 + 0.60 * hA) * sFlow * (0.55 + 0.45 * st);",
+        "  float down = smoothstep(0.0, 0.92, y);",
+        "  float midT = smoothstep(0.08, 0.40, y) * (1.0 - smoothstep(0.58, 0.92, y));",
+        "  float topN = vn(vec2(cx * 1.8 + 3.0, 1.7)) * 0.72 + vn(vec2(cx * 4.2 + 6.0, 0.4)) * 0.28;",
+        "  float topT = smoothstep(0.0, 0.045 + 0.105 * topN, y);",
+        "  float thick = film * (0.50 + 0.40 * sheet) + st * 0.74 + (fine - 0.5) * (0.16 + 0.30 * st) + thread * (0.18 + 0.26 * st);",
+        "  thick += hairS * (0.12 + 0.22 * st);",
+        "  thick += froth * (0.06 + 0.22 * down) + down * 0.10 * st + silk * (0.16 + 0.30 * st);",
+        "  float topThin = mix(0.02, 1.0, smoothstep(0.05 + 0.03 * topN, 0.27 + 0.11 * topN, y));",
+        "  thick *= edge * topThin * (1.0 - 0.30 * midT);",
+        "  vec3 thinC  = vec3(0.455, 0.530, 0.605);",
+        "  vec3 midC   = vec3(0.680, 0.752, 0.812);",
+        "  vec3 thickC = vec3(0.855, 0.895, 0.935);",
+        "  vec3 col = mix(thinC, midC, smoothstep(0.20, 0.46, thick));",
+        "  col = mix(col, thickC, smoothstep(0.46, 0.74, thick));",
+        "  col = mix(mix(thinC, midC, 0.55), col, topThin);",
+        "  float lipSh = (1.0 - smoothstep(0.0, 0.11, y)) * (0.55 + 0.45 * vn(vec2(wq * 3.0 + 1.0, 2.0)));",
+        "  col *= 1.0 - lipSh * 0.06;",
+        "  float stri = vn(vec2(wq * 46.0 + 3.0, y * 0.90 - t * 2.4)) * 0.62 + vn(vec2(wq * 88.0 + 9.0, y * 1.35 - t * 3.4)) * 0.38;",
+        "  col *= 0.84 + 0.34 * smoothstep(0.20, 0.86, stri);",
+        "  float pulse = vn(vec2(wq * 5.5 + 1.3, y * 6.5 - t * 3.0)) * 0.62 + vn(vec2(wq * 11.0 + 4.7, y * 12.5 - t * 5.0)) * 0.38;",
+        "  float pk = smoothstep(0.24, 0.84, pulse);",
+        "  col *= 0.88 + 0.24 * pk;",
+        "  float lit = 0.5 - vUv.x;",
+        "  col *= 1.0 + lit * 0.10;",
+        "  float alpha = edge * (0.14 + 0.80 * smoothstep(0.12, 0.78, thick)) * (1.0 - 0.10 * down);",
+        "  alpha *= mix(0.80, 1.0, clamp(st * 0.66 + film * 0.90, 0.0, 1.0));",
+        "  alpha *= mix(0.86, 1.0, hairS) * (1.0 - 0.30 * smoothstep(0.45, 1.0, y));",
+        "  alpha *= mix(0.80, 1.0, pk) * (1.0 + 0.16 * pk);",
+        "  alpha = max(alpha, edge * 0.07);",
+        "  float sk1 = vn(vec2(cx * 33.0 + 2.0, y * 22.0 - t * 3.2));",
+        "  float sk2 = vn(vec2(cx * 62.0 + 5.0, y * 44.0 - t * 4.6));",
+        "  float spk = smoothstep(0.74, 0.94, sk1 * 0.55 + sk2 * 0.45);",
+        "  float outer = (1.0 - smoothstep(0.80, 1.14 + eWob, e)) * (1.0 - edge);",
+        "  alpha = max(alpha, outer * spk * 0.42);",
+        "  alpha *= smoothstep(0.040 + 0.040 * topN, 0.22 + 0.12 * topN, y);",
+        "  float mist = smoothstep(0.78, 1.00, y);",
+        "  float mw = vn(vec2(cx * 5.0 + 5.0, y * 9.0 - t * 1.1)) * 0.6 + vn(vec2(cx * 11.0 + 2.0, y * 17.0 - t * 1.6)) * 0.4;",
+        "  float fog = (1.0 - smoothstep(0.50, 1.72, e)) * mist * smoothstep(0.14, 0.66, mw) * (0.34 + 0.66 * st);",
+        "  col = mix(col, vec3(0.945, 0.960, 0.975), fog * 0.80);",
+        "  alpha = mix(alpha, max(alpha * 0.50, fog * 0.78), mist * 0.70);",
+        "  float fd = vn(vec2(cx * 4.2 + 7.0, y * 4.6 - t * 0.6)) * 0.62 + vn(vec2(cx * 9.0 + 2.0, y * 9.0 - t * 1.0)) * 0.38;",
+        "  float endN = vn(vec2(cx * 3.4 + 2.0, 1.3)) * 0.72 + vn(vec2(cx * 7.1 + 5.0, 0.7)) * 0.28;",
+        "  float endY = 0.80 + 0.20 * endN + 0.09 * fd;",
+        "  alpha *= 1.0 - smoothstep(endY - 0.26, endY + 0.16, y);",
+        "  alpha *= 1.0 - smoothstep(0.80, 0.995, y);",
+        "  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.62));",
         "}",
       ].join("\n"),
     });
@@ -1289,14 +1412,15 @@
       const drop = 0.24 * k + 0.76 * k * k;
       const y = yTop - (yTop - yEnd) * drop;
       /* 宽度：顶部 = 溪流末端宽度，往下逐渐张开成水帘 */
-      const w = (0.86 + 1.36 * Math.pow(k, 0.72)) + 0.05 * Math.sin(k * 11.0);
-      const halfSpan = 3.05;
+      const w = (1.78 + 2.06 * Math.pow(k, 0.72)) + 0.09 * Math.sin(k * 11.0);
+      const halfSpan = 3.45;
       const z = zc0 + clamp((u - 0.5) * w, -halfSpan, halfSpan) + 0.05 * Math.sin(k * 7.0 + u * 9.0) * sstep(0.15, 0.6, k);
       /* x 取「自由落体的位置」与「崖壁外表面外贴 0.10」的较小者：
          岩体往下快速收分，若只按自由落体会在崖外悬空成冰柱；
          若一路硬贴崖又会被拽成沿岩底的拖尾。取外扩包络即可两全。 */
       const xFace = cliffXAt(y, z);
-      const x = Math.min(xFace - 0.07, lipX - 0.05) - 0.42 * drop + 0.06 * Math.sin(z * 3.2 + y * 1.5) * drop;
+      /* 贴崖下落：只在崖面外留 0.12 余量，不再向外推 → 水帘不会悬空到崖外 */
+      const x = xFace - 0.26 - 0.30 * drop + 0.030 * Math.sin(z * 3.2 + y * 1.5) * drop;
       const uvy = k;
       return [x, y, z, u, uvy];
     });
@@ -1304,6 +1428,26 @@
     parent.add(fall);
     /* 出水口：只在崖唇抹一丁点白，不再放亮片 */
     const foamTex = mistTexture();
+    /* 瀑底水雾：水帘落入谷底时激起的水汽（真实瀑布底部一定有） */
+    const fogDefs = [
+      { dy: 0.35, dz: 0.00, sx: 4.2, sy: 2.4, op: 0.42 },
+      { dy: 0.05, dz: -1.25, sx: 2.8, sy: 1.7, op: 0.34 },
+      { dy: 0.10, dz: 1.20, sx: 2.9, sy: 1.6, op: 0.32 },
+      { dy: -0.55, dz: 0.30, sx: 5.0, sy: 2.0, op: 0.26 },
+    ];
+    for (let i = 0; i < fogDefs.length; i++) {
+      const fd = fogDefs[i];
+      const fz = zc0 + fd.dz;
+      const fy = -6.42 + fd.dy;
+      const fx = cliffXAt(fy, fz) - 0.34 - i * 0.05;
+      const fm = new THREE.SpriteMaterial({ map: foamTex, transparent: true, depthWrite: false, opacity: fd.op, color: 0xeaf4fb, fog: false });
+      const fs = new THREE.Sprite(fm);
+      fs.position.set(fx, fy, fz);
+      fs.scale.set(fd.sx, fd.sy, 1);
+      fs.userData.mist = { base: fy, ph: i * 1.7, baseOp: fd.op };
+      parent.add(fs);
+      mists.push(fs);
+    }
 
 
   }
