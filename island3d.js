@@ -671,7 +671,7 @@
       const colRA = 0.86 + 0.26 * h2(fiA * 3.1 + 5.0, tl * 5.9 + 7.0);
       const colRB = 0.86 + 0.26 * h2(fiB * 3.1 + 5.0, tl * 5.9 + 7.0);
       const colR = colRA + (colRB - colRA) * ff;
-      const ridgeA = (colR - 1.0) * 2.10 * layK;
+      const ridgeA = (colR - 1.0) * 2.45 * layK;
       const depthK = 0.62 + 0.56 * t;
       const gK = 1.0;
       const rK = 1 - 0.70 * sstep(0.82, 0.99, t);   /* 分面延续到底部，仅末端略收 */
@@ -783,7 +783,7 @@
           const fiAv = ((fiv % NFv) + NFv) % NFv;
           const fShade = (h2(fiAv * 2.3 + 1.0, tlv * 4.1 + 3.0) - 0.5) * 2.0;
           const streakK = 1 - sstep(0.66, 0.94, t);   /* 崖底半径小，角向波纹会被压成放射细纹 */
-          let v = 0.60 + wA * 0.44 + (wStreak - 0.5) * 0.16 * streakK + fShade * 0.115 * layKv;
+          let v = 0.60 + wA * 0.44 + (wStreak - 0.5) * 0.16 * streakK + fShade * 0.22 * layKv;
           /* 块边暗缝：块与块的交界处压暗（横向 + 竖向），给出不靠法线的硬棱线。
              这是"融化的蜡"到"断开的岩石"之间最关键的一步。 */
           const bfrx = bfx - biF;
@@ -799,7 +799,7 @@
           const hbrk = sstep(0.40, 0.70, vnoiseP(af * 7.0 + 5.0, Math.floor(tf) * 3.0 + 1.0, 32, 32));
           const hSeam = (1 - sstep(0.0, 0.055, edgeH)) * hbrk;
           const seam = Math.max(vSeam, hSeam * 0.55);
-          v *= 1 - 0.0 * seam;
+          v *= 1 - 0.24 * seam;
           /* 苔藓/潮气：靠近崖顶(草皮下方)略偏绿，往下渐干 */
           const wet = 1 - sstep(0.0, 0.10, t);
           /* 冷暖：bn 大的块偏暖（阳光照到的干岩面），小的偏冷青 */
@@ -928,7 +928,7 @@
     }
   }/* ---------- 池塘与瀑布 ---------- */
   function buildPond(parent) {
-    const bedMat = new THREE.MeshStandardMaterial({ color: 0x1c3b3a, roughness: 1 });
+    const bedMat = new THREE.MeshStandardMaterial({ color: 0x0e2321, roughness: 1 });
     const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 48), bedMat);
     bed.rotation.x = -Math.PI / 2;
     /* 池底：藏在水面之内，否则从斜角会看到池底盘的一圈亮边 */
@@ -952,43 +952,56 @@
       fragmentShader: [
         "uniform float uTime; uniform vec3 sky; uniform vec3 deep; uniform vec3 sunDir;",
         "varying vec2 vUv; varying vec3 vP;",
+        "float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+        "float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h21(i), h21(i+vec2(1.0,0.0)), f.x), mix(h21(i+vec2(0.0,1.0)), h21(i+vec2(1.0,1.0)), f.x), f.y); }",
         "void main(){",
         "  vec2 p = vUv - 0.5;",
         "  float r0 = length(p) * 2.0;",
         "  float ang = atan(p.y, p.x);",
-        "  /* 岸线扰动：让水岸不是完美椭圆，带几个自然凹凸 */",
-        "  float wob = 0.055 * sin(ang * 3.0 + 0.9) + 0.040 * sin(ang * 5.0 - 1.7) + 0.024 * sin(ang * 8.0 + 2.6);",
+        "  /* 岸线：正弦低频 + 值噪声细碎，形成不规则的自然水岸 */",
+        "  float nzA = vn(vec2(cos(ang) * 2.4 + 3.0, sin(ang) * 2.4 + 7.0));",
+        "  float nzB = vn(vec2(cos(ang) * 5.6 + 1.0, sin(ang) * 5.6 + 2.0));",
+        "  float wob = 0.050 * sin(ang * 3.0 + 0.9) + 0.036 * sin(ang * 5.0 - 1.7) + 0.020 * sin(ang * 8.0 + 2.6) + (nzA - 0.5) * 0.12 + (nzB - 0.5) * 0.05;",
         "  float r = r0 / (1.0 + wob);",
         "  float t = uTime;",
-        "  /* 多尺度波纹：大波 + 细波，法线扰动更自然 */",
-        "  vec2 g = vec2(0.0);",
-        "  g += vec2(cos(p.x * 22.0 + p.y * 5.0 + t * 1.5), cos(p.y * 19.0 - p.x * 4.0 - t * 1.2)) * 0.42;",
-        "  g += vec2(cos(p.x * 47.0 - p.y * 12.0 + t * 2.3), cos(p.y * 43.0 + p.x * 9.0 - t * 1.9)) * 0.22;",
-        "  g += vec2(cos(p.x * 96.0 + p.y * 31.0 - t * 3.1), cos(p.y * 88.0 - p.x * 28.0 + t * 2.7)) * 0.10;",
-        "  vec3 n = normalize(vec3(-g.x * 0.20, 1.0, -g.y * 0.20));",
+        "  /* 值噪声波纹：流动的两个尺度，不再有规则交叉条纹 */",
+        "  float wA = vn(vec2(p.x * 6.0 + t * 0.11, p.y * 5.0 - t * 0.16));",
+        "  float wB = vn(vec2(p.x * 15.0 - t * 0.22, p.y * 13.0 + t * 0.19));",
+        "  float wC = vn(vec2(p.x * 31.0 + 5.0 - t * 0.34, p.y * 27.0 + 3.0 + t * 0.28));",
+        "  float dwA = wB - vn(vec2(p.x * 15.0 + 0.16 - t * 0.22, p.y * 13.0 + t * 0.19));",
+        "  float dwB = wB - vn(vec2(p.x * 15.0 - t * 0.22, p.y * 13.0 + 0.16 + t * 0.19));",
+        "  float dwC = wC - vn(vec2(p.x * 31.0 + 5.16 - t * 0.34, p.y * 27.0 + 3.0 + t * 0.28));",
+        "  vec3 n = normalize(vec3((dwA * 9.0 + dwC * 5.0), 1.0, (dwB * 9.0 - dwA * 5.0)));",
         "  vec3 v = normalize(cameraPosition - vP);",
         "  float ndv = max(dot(n, v), 0.0);",
-        "  float fres = pow(1.0 - ndv, 4.0);",
+        "  float fres = pow(1.0 - ndv, 4.5);",
         "  vec3 l = normalize(sunDir);",
         "  vec3 hh = normalize(l + v);",
         "  float spec = pow(max(dot(n, hh), 0.0), 260.0);",
         "  /* 深浅：边缘浅（能看到岸边），中心深；水体偏绿褐而不是蓝瓷 */",
         "  float depth = smoothstep(0.0, 1.0, 1.0 - r);",
         "  float farK = smoothstep(-0.55, 0.55, -p.y);",
-        "  vec3 shallow = vec3(0.30, 0.38, 0.30);",
-        "  vec3 mid = vec3(0.15, 0.27, 0.26);",
+        "  vec3 shallow = vec3(0.14, 0.21, 0.16);",
+        "  vec3 mid = vec3(0.035, 0.095, 0.095);",
         "  vec3 base = mix(shallow, mid, smoothstep(0.05, 0.75, depth));",
         "  base = mix(base, deep, smoothstep(0.40, 0.95, depth) * 0.78);",
         "  /* 天空反射降低，避免整面发蓝 */",
         "  /* 掠射反光只在中部，不让岸缘出现一整圈亮蓝月牙 */",
         "  float fresEdge = 1.0 - smoothstep(0.72, 1.0, r);",
-        "  vec3 c = mix(base, sky, clamp((fres * 0.44 + 0.03 + farK * 0.30) * fresEdge, 0.0, 0.86));",
-        "  c += vec3(1.0, 0.97, 0.90) * spec * 2.2;",
+        "  /* 反射被波纹打散：只有局部波面把天空反进眼里，其余仍是深色水体 */",
+        "  float rgl = smoothstep(0.30, 0.88, wB * 0.55 + wC * 0.45);",
+        "  float refl = clamp((fres * 0.10 * (0.30 + 0.70 * rgl) + 0.012 + farK * 0.02) * fresEdge, 0.0, 0.26);",
+        "  vec3 c = mix(base, sky, refl);",
+        "  c += vec3(1.0, 0.97, 0.90) * spec * 3.4;",
+        "  /* 碎光：细波纹的高光点 */",
+        "  float gl = smoothstep(0.62, 0.86, wC) * (0.40 + 0.60 * farK);",
+        "  c += vec3(0.86, 0.93, 0.98) * gl * 0.30;",
         "  /* 岸线：贴着水边的湿泥色，并让不透明度提前淡出，避免硬边塑料片 */",
-        "  float shore = smoothstep(0.74, 0.97, r);",
-        "  c = mix(c, vec3(0.22, 0.25, 0.17), shore * 0.86);",
-        "  float a = 1.0 - smoothstep(0.80, 0.995, r);",
-        "  gl_FragColor = vec4(c, a * 0.95);",
+        "  float shore = smoothstep(0.80, 0.99, r);",
+        "  c = mix(c, vec3(0.17, 0.20, 0.14), shore * 0.90);",
+        "  /* 岸缘顺着噪声边缘碎化，alpha 提前淡到 0，不再是一圈硬塑料边 */",
+        "  float a = 1.0 - smoothstep(0.72, 0.985, r + (nzA - 0.5) * 0.10);",
+        "  gl_FragColor = vec4(c, a * 0.93);",
         "}",
       ].join("\n"),
     });
@@ -1133,6 +1146,7 @@
       fragmentShader: [
         "uniform float uTime; varying vec2 vUv;",
         "float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+        "float h11(float n){ return fract(sin(n * 127.1 + 311.7) * 43758.5453); }",
         "float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h21(i), h21(i+vec2(1.0,0.0)), f.x), mix(h21(i+vec2(0.0,1.0)), h21(i+vec2(1.0,1.0)), f.x), f.y); }",
         "void main(){",
         "  float y = vUv.y;",
@@ -1141,50 +1155,55 @@
         "  float cx = abs(px) * 2.0;",
         "  float t = uTime;",
         "  /* 水帘越往下越张开 */",
-        "  float spread = 0.34 + 0.30 * y;",
-        "  float qn = px / max(spread, 0.01);",
-        "  /* 下落相位：顶部慢、底部快（自由落体加速） */",
-        "  float flow = y * 2.4 - t * (0.28 + 0.95 * y);",
-        "  /* 横向摆动：低频扭曲，让水股彼此交叉、不平行 */",
-        "  float wA = (vn(vec2(qn * 0.70 + 1.7, flow * 0.13 + 2.0)) - 0.5) * 1.45;",
-        "  float wB = (vn(vec2(qn * 1.80 + 4.3, flow * 0.26 + 6.0)) - 0.5) * 0.60;",
-        "  float qq = qn + wA * 0.62 + wB * 0.32;",
-        "  /* 主水股：沿流向拉长的二维噪声阈值 → 股的位置宽窄天然不等距 */",
-        "  float g1 = vn(vec2(qq * 2.20 + 3.0, flow * 0.20 + 1.0));",
-        "  float g2 = vn(vec2(qq * 4.10 + 7.0, flow * 0.30 + 5.0));",
-        "  float lobe = smoothstep(0.46, 0.74, g1 * 0.62 + g2 * 0.38);",
-        "  /* 细丝：三档尺度、沿流向强烈拉长的噪声，断续且不等距 */",
-        "  float f1 = vn(vec2(qq * 11.0 + 1.5, flow * 1.35 + 2.0));",
-        "  float f2 = vn(vec2(qq * 23.0 + 5.5, flow * 2.10 + 6.0));",
-        "  float f3 = vn(vec2(qq * 46.0 + 2.5, flow * 3.20 + 9.0));",
-        "  float fil = smoothstep(0.40, 0.80, f1) * 0.55 + smoothstep(0.44, 0.82, f2) * 0.30 + smoothstep(0.48, 0.86, f3) * 0.15;",
-        "  /* 厚度 = 股内水丝 + 细丝；股外为 0，直接透出岩壁 */",
-        "  float thick = lobe * (0.46 + 0.58 * fil);",
-        "  thick *= 0.64 + 0.62 * vn(vec2(qq * 3.3 + 6.0, flow * 0.95 + 8.0));",
+        "  float spread = 0.30 + 0.32 * y;",
+        "  float q = px / max(spread, 0.01);",
+        "  float qn = q;",
+        "  /* 主水股：少数几股各自蛇行摆动、宽窄不一的丝流（不再用等距条纹噪声） */",
+        "  float body = 0.0;",
+        "  for (int i = 0; i < 14; i++) {",
+        "    float fi = float(i);",
+        "    float r1 = h11(fi * 3.7 + 1.3);",
+        "    float r2 = h11(fi * 7.1 + 5.2);",
+        "    float r3 = h11(fi * 11.3 + 2.9);",
+        "    float x0 = (r1 * 2.0 - 1.0) * 0.92;",
+        "    float amp = 0.04 + 0.09 * r2;",
+        "    float frq = 2.0 + 2.8 * r3;",
+        "    float cen = x0 + amp * sin(r2 * 6.28 + y * frq - t * 0.55) * (0.30 + 1.25 * y)",
+        "              + 0.022 * sin(y * 21.0 + r1 * 40.0 - t * 2.4) * (0.30 + 1.10 * y);",
+        "    float widS = (0.105 + 0.175 * r3) * (0.46 + 1.20 * y) * (0.70 + 0.60 * vn(vec2(fi * 5.3 + 4.0, y * 9.0 - t * 2.1)));",
+        "    float d = abs(q - cen) / max(widS, 0.001);",
+        "    float prof = 1.0 - smoothstep(0.30, 1.0, d);",
+        "    float seg = 0.22 + 0.78 * smoothstep(0.30, 0.82, vn(vec2(fi * 13.1 + 2.0, y * 26.0 - t * 4.8)) * 0.62 + vn(vec2(fi * 5.7 + 9.0, y * 11.0 - t * 3.1)) * 0.38);",
+        "    body += prof * (0.42 + 0.58 * r1) * seg;",
+        "  }",
+        "  body = clamp(body, 0.0, 1.55);",
+        "  /* 细丝：沿流向拉长的细纹，叠在股面上 */",
+        "  float f1 = vn(vec2(q * 17.0 + 1.5, y * 5.2 - t * 2.6));",
+        "  float f2 = vn(vec2(q * 31.0 + 5.5, y * 9.0 - t * 3.8));",
+        "  float fil = smoothstep(0.42, 0.82, f1) * 0.60 + smoothstep(0.46, 0.86, f2) * 0.40;",
+        "  /* 极薄的连续水膜：股外仍有一点水光，但基本透出岩壁 */",
+        "  float film = smoothstep(0.42, 0.86, vn(vec2(q * 3.4 + 8.0, y * 3.6 - t * 0.9)) * 0.6 + vn(vec2(q * 7.5 + 2.0, y * 7.0 - t * 1.4)) * 0.4);",
+        "  float thick = body * (0.50 + 0.70 * fil) + film * 0.12 * (0.40 + 0.60 * fil);",
+        "  thick *= 0.70 + 0.55 * vn(vec2(q * 3.1 + 6.0, y * 2.4 - t * 0.9));",
         "  /* 边界：随高度轻微收放 + 噪声扰动，边缘碎裂 */",
-        "  float wid = 0.96 - 0.02 * y + 0.05 * sin(y * 3.4 + 0.6) + (vn(vec2(qn * 1.3 + 2.2, y * 1.2 + 0.3)) - 0.5) * 0.14;",
-        "  float cxn = cx / max(wid, 0.25);",
-        "  float edgeWob = (vn(vec2(qn * 5.0 + 1.1, flow * 0.50 + 3.3)) - 0.5) * 0.22;",
+        "  float widE = 0.94 - 0.02 * y + 0.05 * sin(y * 3.4 + 0.6) + (vn(vec2(q * 1.3 + 2.2, y * 1.2 + 0.3)) - 0.5) * 0.14;",
+        "  float cxn = cx / max(widE, 0.25);",
+        "  float edgeWob = (vn(vec2(q * 5.0 + 1.1, y * 3.2 - t * 0.8)) - 0.5) * 0.22;",
         "  float edge = 1.0 - smoothstep(0.82 + edgeWob, 1.06 + edgeWob, cxn);",
-        "  /* 底部渐散：水帘变薄，由雾接管 */",
         "  float dissolve = smoothstep(0.74, 0.99, y);",
         "  thick *= 1.0 - 0.30 * dissolve;",
         "  edge *= 1.0 - 0.26 * dissolve;",
-        "  /* 颜色：薄处青灰透光，厚处白沫 */",
         "  vec3 thinC  = vec3(0.360, 0.470, 0.570);",
         "  vec3 midC   = vec3(0.660, 0.780, 0.860);",
-        "  vec3 thickC = vec3(0.960, 0.978, 0.992);",
+        "  vec3 thickC = vec3(0.870, 0.920, 0.960);",
         "  vec3 col = mix(thinC, midC, smoothstep(0.06, 0.46, thick));",
         "  col = mix(col, thickC, smoothstep(0.42, 0.86, thick));",
-        "  /* 受光方向：左侧（对太阳）偏暖亮，右侧偏冷暗 */",
         "  float lit = 0.5 - x;",
         "  col = mix(col, col * vec3(1.05, 1.02, 0.97), smoothstep(0.0, 0.42, lit) * 0.80);",
         "  col = mix(col, col * vec3(0.80, 0.87, 0.97), smoothstep(0.0, 0.42, -lit) * 0.80);",
-        "  /* 唇口：水刚翻过草沿，偏青、半透 */",
         "  float lip = 1.0 - smoothstep(0.0, 0.070, y);",
         "  col = mix(col, vec3(0.500, 0.630, 0.720), lip * 0.55);",
-        "  /* 不透明度：薄处几乎透明，厚处接近实心 */",
-        "  float alpha = edge * clamp(thick * 2.05 - 0.12, 0.0, 1.0) * (0.62 + 0.38 * smoothstep(0.30, 0.82, thick));",
+        "  float alpha = edge * clamp(thick * 1.62 - 0.06, 0.0, 1.0) * (0.54 + 0.46 * smoothstep(0.26, 0.80, thick));",
         "  alpha *= mix(0.72, 1.0, smoothstep(0.0, 0.055, y));",
         "  /* 底部雾化：噪声云团取代实体水帘，向上渐渐接管 */",
         "  float mist = smoothstep(0.76, 1.00, y);",
@@ -1193,8 +1212,8 @@
         "  float mw = mn * 0.58 + mn2 * 0.42;",
         "  float fog = (1.0 - smoothstep(0.26, 1.24, cx)) * mist * (0.10 + 0.90 * smoothstep(0.34, 0.80, mw));",
         "  fog *= smoothstep(0.16, 0.62, mw);",
-        "  col = mix(col, vec3(0.985, 0.992, 1.0), fog * 0.96);",
-        "  alpha = mix(alpha, fog * 0.52 + alpha * 0.20, mist);",
+        "  col = mix(col, vec3(0.930, 0.955, 0.980), fog * 0.92);",
+        "  alpha = mix(alpha, fog * 0.40 + alpha * 0.18, mist);",
         "  /* 底部淡出：沿噪声参差消散，不再是水平直线切口 */",
         "  float fadeN = vn(vec2(qn * 4.2 + 7.0, y * 4.6 - t * 0.60));",
         "  float fadeN2 = vn(vec2(qn * 9.5 + 2.0, y * 9.0 - t * 1.05));",
@@ -1277,7 +1296,7 @@
          岩体往下快速收分，若只按自由落体会在崖外悬空成冰柱；
          若一路硬贴崖又会被拽成沿岩底的拖尾。取外扩包络即可两全。 */
       const xFace = cliffXAt(y, z);
-      const x = Math.min(xFace - 0.07, lipX - 0.05) - 0.26 * drop + 0.05 * Math.sin(z * 3.2 + y * 1.5) * drop;
+      const x = Math.min(xFace - 0.07, lipX - 0.05) - 0.42 * drop + 0.06 * Math.sin(z * 3.2 + y * 1.5) * drop;
       const uvy = k;
       return [x, y, z, u, uvy];
     });
@@ -1464,9 +1483,9 @@
     const seg = 4;
     for (let i = 0; i <= seg; i++) {
       const k = i / seg;
-      const w = 0.055 * (1 - k * k * 0.92);
-      const bend = 0.16 * k * k;              /* 叶尖往前弯 */
-      const y = k * 0.62;
+      const w = 0.040 * (1 - k * k * 0.92);
+      const bend = 0.060 * k * k;             /* 叶尖往前弯 */
+      const y = k * 0.21;
       P.push(-w, y, bend, w, y, bend);
       U.push(0, k, 1, k);
       if (i < seg) {
@@ -1484,6 +1503,10 @@
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = { value: 0 };
       grassU.push(sh.uniforms.uTime);
+      sh.vertexShader = sh.vertexShader.replace(
+        "#include <common>",
+        "#include <common>\nuniform float uTime;"
+      );
       sh.vertexShader = sh.vertexShader.replace(
         "#include <begin_vertex>",
         "#include <begin_vertex>\n" +
