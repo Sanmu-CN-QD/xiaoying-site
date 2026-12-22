@@ -1966,8 +1966,11 @@
   }
 
   const PROP_KEY = "xiaoying_island_props_v1";
+  /* 固定不动的道具：池水/溪流位置与朝向锁定，不可拖动、不可旋转 */
+  const FIXED_PROP = { pond: true };
   function addProp(kind, root, x, z, rot, yOff) {
-    const pr = { kind, root, x, z, rot: rot || 0, yOff: yOff || 0, gy: root.position.y, def: { x, z, rot: rot || 0 } };
+    const pr = { kind, root, x, z, rot: rot || 0, yOff: yOff || 0, gy: root.position.y,
+      fixed: !!FIXED_PROP[kind], def: { x, z, rot: rot || 0 } };
     root.userData.prop = pr;
     props.push(pr);
     return pr;
@@ -1980,7 +1983,7 @@
   }
   function saveProps() {
     try {
-      const arr = props.map((p) => ({ x: p.x, z: p.z, rot: p.rot }));
+      const arr = props.map((p) => (p.fixed ? null : { x: p.x, z: p.z, rot: p.rot }));
       localStorage.setItem(PROP_KEY, JSON.stringify(arr));
     } catch (e) {}
   }
@@ -1990,7 +1993,7 @@
       if (!Array.isArray(arr)) return;
       arr.forEach((a, i) => {
         const pr = props[i];
-        if (!pr || !a) return;
+        if (!pr || pr.fixed || !a) return;
         if (Number.isFinite(a.x) && Number.isFinite(a.z)) {
           pr.x = a.x; pr.z = a.z;
           if (Number.isFinite(a.rot)) pr.rot = a.rot;
@@ -2091,7 +2094,7 @@
   function pickProp(clientX, clientY) {
     updateNdc(clientX, clientY);
     raycaster.setFromCamera(ndc, camera);
-    const roots = props.map((p) => p.root);
+    const roots = props.filter((p) => !p.fixed).map((p) => p.root);
     const hits = raycaster.intersectObjects(roots, true);
     if (!hits.length) return null;
     let o = hits[0].object;
