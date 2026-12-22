@@ -18,12 +18,14 @@
   const extraMats = [];
   const birds = [];
   const sprites = new Map();
+  /* 可拖动/旋转的实体道具（树、房子、池水） */
+  const props = [];
   const disposables = [];
   const TEX = {};
   let shadowTex = null;
   let raycaster, ndc;
   let camTheta = -1.18, camPhi = 1.34, camDist = 22.5;
-  let drag = null, rotating = null;
+  let drag = null, rotating = null, pmove = null;
   let opts = {};
   let animId = 0, lastFrame = 0, fallbackTimer = 0;
 
@@ -647,18 +649,17 @@
     }, true);
   }
 
-  /* 悬空岩体剖面：上部近直立崖壁 → 中下段收分 → 底部收尖 */
+  /* 悬空岩体剖面：上部近直立崖壁 → 中下段加速收分 → 底部收成尖锥 */
   function rockProfile(t) {
     let p;
     /* 顶部直径必须略小于土裙底缘，否则岩体顶环外括会露出天空缝 */
     if (t < 0.30) p = 0.900 - (t / 0.30) * 0.020;
     else {
       const k = (t - 0.30) / 0.70;
-      /* 上段近直壁，下段缓收 → 底部保持粗壮，断口由参差岩柱形成，不出现裙摆 */
-      /* 近直立岩壁：上段几乎垂直，只在最下方收一点，底部保持粗壮（不再是锥形花瓶） */
-      p = 0.885 - 0.072 * Math.pow(k, 2.4);
+      /* 上段近直壁 → 越往下收得越快，t=1 收到 0（浮岛底部收成尖锥） */
+      p = 0.880 * Math.pow(1 - k, 0.78);
     }
-    return Math.max(0.78, p);
+    return Math.max(0.0, p);
   }
   const ROCK_H = 10.6;
 
@@ -1006,6 +1007,13 @@
     }
   }/* ---------- 池塘与瀑布 ---------- */
   function buildPond(parent) {
+    /* 水体整体（池底/池面/睡莲/溪流）挂在 pondPivot 下：绕池塘中心旋转、整体平移 */
+    const pondPivot = new THREE.Group();
+    pondPivot.position.set(POND.x, 0, POND.z);
+    const inner = new THREE.Group();
+    inner.position.set(-POND.x, 0, -POND.z);
+    pondPivot.add(inner);
+    parent.add(pondPivot);
     const bedMat = new THREE.MeshStandardMaterial({ color: 0x161a14, roughness: 1 });
     const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 48), bedMat);
     bed.rotation.x = -Math.PI / 2;
@@ -1013,7 +1021,7 @@
     bed.scale.set(POND.rx * 0.66, POND.rz * 0.66, 1);
     bed.position.set(POND.x, -0.16, POND.z);
     bed.receiveShadow = true;
-    parent.add(bed);
+    inner.add(bed);
 
     pondMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
@@ -1087,7 +1095,7 @@
     pond.rotation.x = -Math.PI / 2;
     pond.scale.set(POND.rx * 1.02, POND.rz * 1.02, 1);
     pond.position.set(POND.x, -0.06, POND.z);
-    parent.add(pond);
+    inner.add(pond);
 
     /* 睡莲叶：贴图带叶脉、径向明暗与柔化边缘（不再是一块硬边纯色片） */
     const padTex = (function () {
@@ -1132,7 +1140,7 @@
       m.rotation.set(-Math.PI / 2, 0, rnd() * 6.28);
       m.scale.set(s, s, 1);
       m.position.set(POND.x + Math.cos(a) * rad * POND.rx, -0.05, POND.z + Math.sin(a) * rad * POND.rz);
-      parent.add(m);
+      inner.add(m);
     }
 
     /* 池岸碎石：贴水线平卧，半沉半露，不成圈、不直立 */
@@ -1147,11 +1155,13 @@
       const s = rr(0.07, 0.17);
       const gx = POND.x + Math.cos(a) * POND.rx * rr0, gz = POND.z + Math.sin(a) * POND.rz * rr0;
       const st = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), stMat);
+      /* inner 的偏移恰好抵消 pondPivot 的偏移，所以这里仍写世界坐标 */
       st.position.set(gx, groundH(gx, gz) + s * 0.10, gz);
       st.scale.set(s * rr(1.2, 2.0), s * rr(0.36, 0.58), s * rr(0.9, 1.5));
       st.rotation.set(rr(-0.18, 0.18), rnd() * 6.28, rr(-0.18, 0.18));
       st.castShadow = true; st.receiveShadow = true;
-      parent.add(st);
+      /* 岸石随池塘整体平移/旋转（与 pondPivot 同坐标系） */
+      inner.add(st);
     }
 
     /* 溪流：池塘左缘 → 崖唇，单独水面材质（横向边缘淡出） */
@@ -1243,7 +1253,8 @@
       ].join("\n"),
     });
     const stream = new THREE.Mesh(sgeo, streamMat);
-    parent.add(stream);
+    inner.add(stream);
+    addProp("pond", pondPivot, POND.x, POND.z, 0);
     /* 水面时间同步 */
     extraMats.push(streamMat);
   }
@@ -1729,6 +1740,7 @@
       m.position.set(t[0], groundH(t[0], t[1]), t[1]);
       m.rotation.y = rnd() * 6.28;
       parent.add(m);
+      addProp("tree", m, t[0], t[1], m.rotation.y);
     });
 
     const houses = [
@@ -1741,6 +1753,7 @@
       m.position.set(h[0], groundH(h[0], h[1]), h[1]);
       m.rotation.y = Math.atan2(h[0], h[1]) * 0.7 + 0.2;
       parent.add(m);
+      addProp("house", m, h[0], h[1], m.rotation.y);
     });
 
     /* 灌木用的小叶簇几何：类球 + fbm 揉皱，法线重算 */
@@ -1952,6 +1965,42 @@
     return shadowTex;
   }
 
+  const PROP_KEY = "xiaoying_island_props_v1";
+  function addProp(kind, root, x, z, rot, yOff) {
+    const pr = { kind, root, x, z, rot: rot || 0, yOff: yOff || 0, gy: root.position.y, def: { x, z, rot: rot || 0 } };
+    root.userData.prop = pr;
+    props.push(pr);
+    return pr;
+  }
+  function applyProp(pr) {
+    pr.root.position.x = pr.x;
+    pr.root.position.z = pr.z;
+    pr.root.position.y = pr.kind === "pond" ? pr.gy : groundH(pr.x, pr.z) + pr.yOff;
+    pr.root.rotation.y = pr.rot;
+  }
+  function saveProps() {
+    try {
+      const arr = props.map((p) => ({ x: p.x, z: p.z, rot: p.rot }));
+      localStorage.setItem(PROP_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+  function loadProps() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(PROP_KEY) || "null");
+      if (!Array.isArray(arr)) return;
+      arr.forEach((a, i) => {
+        const pr = props[i];
+        if (!pr || !a) return;
+        if (Number.isFinite(a.x) && Number.isFinite(a.z)) {
+          pr.x = a.x; pr.z = a.z;
+          if (Number.isFinite(a.rot)) pr.rot = a.rot;
+          applyProp(pr);
+        }
+      });
+    } catch (e) {}
+  }
+  function normDeg(d) { d = d % 360; if (d < 0) d += 360; return d; }
+
   function addSprite(obj) {
     const pos = pctToWorld(obj.x, obj.y);
     const gy = groundH(pos.x, pos.z);
@@ -1976,13 +2025,33 @@
     shadow.userData.id = obj.id;
     objectsRoot.add(shadow);
 
+    hydrateObj(obj);
     sprites.set(obj.id, { sprite, shadow, obj });
+    placeSprite(sprites.get(obj.id), pos);
+  }
+
+  function hydrateObj(o) {
+    if (!o || o.rot != null || o.h != null) return;
+    const n = o.note;
+    if (typeof n === "string" && n.charAt(0) === "{") {
+      try {
+        const j = JSON.parse(n);
+        if (Number.isFinite(j.rot)) o.rot = j.rot;
+        if (Number.isFinite(j.h)) o.h = j.h;
+      } catch (e) {}
+    }
   }
 
   function placeSprite(rec, pos) {
     const gy = groundH(pos.x, pos.z);
-    rec.sprite.position.set(pos.x, gy + EMOJI_SCALE * 0.5, pos.z);
+    const h = Math.max(0, Math.min(3.4, Number(rec.obj.h) || 0));
+    rec.sprite.position.set(pos.x, gy + EMOJI_SCALE * 0.5 + h, pos.z);
+    rec.sprite.material.rotation = (Number(rec.obj.rot) || 0) * Math.PI / 180;
     rec.shadow.position.set(pos.x + 0.08, gy + 0.035, pos.z + 0.08);
+    /* 升得越高，落影越小越淡 */
+    const k = 1 - Math.min(0.55, h * 0.18);
+    rec.shadow.scale.set(k, k, 1);
+    rec.shadow.material.opacity = 0.62 * (0.45 + 0.55 * k);
   }
 
   function removeSprite(id) {
@@ -2006,8 +2075,11 @@
   /* ---------- 指针交互 ---------- */
   function updateNdc(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    /* 容器尺寸为 0 时（隐藏/懒挂载）退回画布像素尺寸，避免除零导致拾取失效 */
+    const w = rect.width || canvas.width || 1;
+    const h = rect.height || canvas.height || 1;
+    ndc.x = ((clientX - rect.left) / w) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / h) * 2 + 1;
   }
   function pickSprite(clientX, clientY) {
     updateNdc(clientX, clientY);
@@ -2015,6 +2087,16 @@
     const list = [...sprites.values()].map((r) => r.sprite);
     const hits = raycaster.intersectObjects(list, false);
     return hits.length ? hits[0].object.userData.id : null;
+  }
+  function pickProp(clientX, clientY) {
+    updateNdc(clientX, clientY);
+    raycaster.setFromCamera(ndc, camera);
+    const roots = props.map((p) => p.root);
+    const hits = raycaster.intersectObjects(roots, true);
+    if (!hits.length) return null;
+    let o = hits[0].object;
+    while (o && !o.userData.prop) o = o.parent;
+    return o ? o.userData.prop : null;
   }
   function pointerOnGround(clientX, clientY) {
     updateNdc(clientX, clientY);
@@ -2028,11 +2110,23 @@
   }
 
   function bindPointer() {
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
-      canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId); } catch (err) {}
+      const mod = e.shiftKey || e.altKey || e.button === 2;
       const id = pickSprite(e.clientX, e.clientY);
       if (id) {
-        drag = { id, moved: false, startX: e.clientX, startY: e.clientY };
+        drag = { id, moved: false, startX: e.clientX, startY: e.clientY, mod: mod, rot0: 0, h0: 0 };
+        const rec = sprites.get(id);
+        if (rec) { drag.rot0 = Number(rec.obj.rot) || 0; drag.h0 = Number(rec.obj.h) || 0; }
+        canvas.style.cursor = "grabbing";
+        return;
+      }
+      const pr = pickProp(e.clientX, e.clientY);
+      if (pr) {
+        pmove = { pr, moved: false, startX: e.clientX, startY: e.clientY, mod: mod,
+                  x0: pr.x, z0: pr.z, rot0: pr.rot,
+                  anchor: new THREE.Vector3(pr.x, pr.kind === "pond" ? 0 : pr.gy, pr.z) };
         canvas.style.cursor = "grabbing";
       } else {
         rotating = { theta: camTheta, phi: camPhi, x: e.clientX, y: e.clientY };
@@ -2041,11 +2135,46 @@
 
     canvas.addEventListener("pointermove", (e) => {
       if (drag) {
-        if (Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) > 5) drag.moved = true;
+        const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+        if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
         const rec = sprites.get(drag.id);
         if (rec) {
+          if (drag.mod) {
+            /* 旋转 + 高度：横拖转角度，竖拖调上下 */
+            rec.obj.rot = normDeg(drag.rot0 + dx * 0.7);
+            rec.obj.h = Math.max(0, Math.min(3.4, drag.h0 - dy * 0.012));
+            placeSprite(rec, { x: rec.sprite.position.x, z: rec.sprite.position.z });
+          } else {
+            const p = pointerOnGround(e.clientX, e.clientY);
+            if (p) placeSprite(rec, p);
+          }
+        }
+        return;
+      }
+      if (pmove) {
+        const dx = e.clientX - pmove.startX, dy = e.clientY - pmove.startY;
+        if (Math.abs(dx) + Math.abs(dy) > 5) pmove.moved = true;
+        const pr = pmove.pr;
+        if (pmove.mod) {
+          pr.rot = pmove.rot0 + dx * 0.012;
+        } else if (pmove.moved) {
           const p = pointerOnGround(e.clientX, e.clientY);
-          if (p) placeSprite(rec, p);
+          if (p) {
+            let nx = p.x, nz = p.z;
+            const len = Math.hypot(nx, nz);
+            const lim = pr.kind === "pond" ? R * 0.72 : R * 0.93;
+            if (len > lim) { nx *= lim / len; nz *= lim / len; }
+            if (pr.kind === "pond") {
+              nx = clamp(nx, -R * 0.55, R * 0.25);
+              nz = clamp(nz, -R * 0.55, R * 0.55);
+            } else if (pr.kind === "house") {
+              if (inPond(nx, nz, 0.9)) return;
+            } else if (pr.kind === "tree") {
+              if (inPond(nx, nz, 0.2)) return;
+            }
+            pr.x = nx; pr.z = nz;
+            applyProp(pr);
+          }
         }
         return;
       }
@@ -2059,28 +2188,41 @@
     });
 
     const finish = async (e) => {
+      if (pmove) {
+        const m = pmove; pmove = null;
+        canvas.style.cursor = "grab";
+        if (m.moved) saveProps();
+        return;
+      }
       if (drag) {
         const rec = sprites.get(drag.id);
         const moved = drag.moved;
         const id = drag.id;
+        const mod = drag.mod, rot0 = drag.rot0, h0 = drag.h0;
         drag = null;
         canvas.style.cursor = "grab";
         if (rec && moved) {
-          const p = pointerOnGround(e.clientX, e.clientY) || {
-            x: rec.sprite.position.x, z: rec.sprite.position.z,
-          };
+          const p = mod
+            ? { x: rec.sprite.position.x, z: rec.sprite.position.z }
+            : (pointerOnGround(e.clientX, e.clientY) || {
+                x: rec.sprite.position.x, z: rec.sprite.position.z,
+              });
           placeSprite(rec, p);
           const pct = worldToPct(p.x, p.z);
           rec.obj.x = pct.x;
           rec.obj.y = pct.y;
-          await api("/api/island/objects/" + encodeURIComponent(id), {
-            method: "PATCH",
-            body: { x: pct.x, y: pct.y },
-          });
+          const body = {
+            x: pct.x, y: pct.y,
+            rot: Math.round(normDeg(Number(rec.obj.rot) || 0)),
+            h: Math.round((Number(rec.obj.h) || 0) * 100) / 100,
+          };
+          try {
+            if (window.api) await window.api("/api/island/objects/" + encodeURIComponent(id), { method: "PATCH", body: body });
+          } catch (err) { console.warn("保存摆放参数失败", err); }
         } else if (rec) {
           const name = (window.__ISLAND_NAME__ || {})[rec.obj.item_key] || "这个物件";
           if (confirm("要把「" + name + "」从岛上移除吗？")) {
-            const r = await api("/api/island/objects/" + encodeURIComponent(id), { method: "DELETE" });
+            const r = window.api ? await window.api("/api/island/objects/" + encodeURIComponent(id), { method: "DELETE" }) : { ok: true };
             if (r.ok) {
               removeSprite(id);
               opts.onRemoved && opts.onRemoved(id);
@@ -2093,7 +2235,7 @@
     };
 
     canvas.addEventListener("pointerup", finish);
-    canvas.addEventListener("pointercancel", () => { drag = null; rotating = null; });
+    canvas.addEventListener("pointercancel", () => { drag = null; rotating = null; pmove = null; });
 
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -2159,6 +2301,7 @@
     ready: false,
 
     get sprites() { return sprites; },
+    get props() { return props; },
 
     init(stage, options) {
       if (this.ready) return true;
@@ -2184,6 +2327,9 @@
         clock = new THREE.Clock();
 
         camera = new THREE.PerspectiveCamera(42, 1, 0.1, 900);
+        /* 调试：?d= 指定初始相机距离（不影响默认 22.5） */
+        const qD = /[?&]d=([0-9.]+)/.exec(location.search);
+        if (qD) camDist = Math.max(13, Math.min(42, Number(qD[1]) || 22.5));
         updateCamera();
 
         buildTextures();
@@ -2213,6 +2359,7 @@
         if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
         else window.addEventListener("resize", resize);
 
+        loadProps();
         bindPointer();
         stageEl.classList.add("mode-3d");
         this.ready = true;
@@ -2226,6 +2373,24 @@
       }
     },
 
+    /* 世界坐标 → 画布像素坐标（像素中心），供自动化验证与调试 */
+    project(x, y, z) {
+      if (!this.ready) return null;
+      const v = new THREE.Vector3(x, y, z).project(camera);
+      const r = canvas.getBoundingClientRect();
+      const w = r.width || canvas.width, h = r.height || canvas.height;
+      return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h };
+    },
+
+    /* 交互探针：返回屏幕坐标下命中的物件/道具（供自动化验证与调试） */
+    pick(clientX, clientY) {
+      const sid = pickSprite(clientX, clientY);
+      if (sid) return { type: "sprite", id: sid };
+      const pr = pickProp(clientX, clientY);
+      if (pr) return { type: "prop", kind: pr.kind, x: pr.x, z: pr.z, rot: pr.rot };
+      return null;
+    },
+
     setObjects(list) {
       if (!this.ready) return;
       const keep = new Set(list.map((o) => o.id));
@@ -2235,8 +2400,8 @@
       list.forEach((o) => {
         const rec = sprites.get(o.id);
         if (rec) {
-          placeSprite(rec, pctToWorld(o.x, o.y));
           rec.obj = o;
+          placeSprite(rec, pctToWorld(o.x, o.y));
         } else {
           addSprite(o);
         }
@@ -2268,6 +2433,7 @@
         shadow: sunLight ? (sunLight.shadow.map ? 1 : 0) : -1,
         sceneChildren: scene ? scene.children.length : -1,
         render: { calls: renderer.info.render.calls, tris: renderer.info.render.triangles },
+        props: props.map((p) => ({ kind: p.kind, x: +p.x.toFixed(2), z: +p.z.toFixed(2), rot: +p.rot.toFixed(3), y: +p.root.position.y.toFixed(2) })),
         list,
       };
     },

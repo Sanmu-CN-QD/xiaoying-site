@@ -316,10 +316,15 @@ async function handleApi(request, env) {
       if (!itemKey) return json({ error: "缺少物品" }, 400);
       const x = Math.min(97, Math.max(3, Number(b.x) || 50));
       const y = Math.min(97, Math.max(3, Number(b.y) || 50));
+      /* note 列复用为摆放参数（旋转角/悬空高度）JSON，避免线上表结构迁移 */
+      const noteOf = (o) => JSON.stringify({
+        rot: Math.round(((Number(o.rot) || 0) % 360 + 360) % 360),
+        h: Math.round(Math.max(0, Math.min(3.4, Number(o.h) || 0)) * 100) / 100,
+      });
       const id = crypto.randomUUID();
       await env.DB.prepare(
         "INSERT INTO island_objects (id,island_id,item_key,x,y,note,created_at) VALUES (?,?,?,?,?,?,?)"
-      ).bind(id, island.id, itemKey, x, y, String(b.note || "").slice(0, 80) || null, Date.now()).run();
+      ).bind(id, island.id, itemKey, x, y, noteOf(b), Date.now()).run();
       const obj = await env.DB.prepare("SELECT id,item_key,x,y,note,created_at FROM island_objects WHERE id = ?").bind(id).first();
       return json({ object: obj }, 201);
     }
@@ -336,10 +341,18 @@ async function handleApi(request, env) {
         const b = await request.json().catch(() => ({}));
         const x = Math.min(97, Math.max(3, Number(b.x) || 50));
         const y = Math.min(97, Math.max(3, Number(b.y) || 50));
+        /* 未传 rot/h 时沿用原值（老客户端/降级路径不会把摆放参数清零） */
+        const old = await env.DB.prepare(
+          "SELECT note FROM island_objects WHERE id = ? AND island_id = ?"
+        ).bind(objId, island.id).first();
+        let prev = {};
+        try { prev = JSON.parse((old && old.note) || "{}") || {}; } catch (e) { prev = {}; }
+        const rot = Math.round((((b.rot != null ? Number(b.rot) : Number(prev.rot)) || 0) % 360 + 360) % 360);
+        const h = Math.round(Math.max(0, Math.min(3.4, b.h != null ? Number(b.h) : Number(prev.h) || 0)) * 100) / 100;
         await env.DB.prepare(
-          "UPDATE island_objects SET x = ?, y = ? WHERE id = ? AND island_id = ?"
-        ).bind(x, y, objId, island.id).run();
-        return json({ ok: true });
+          "UPDATE island_objects SET x = ?, y = ?, note = ? WHERE id = ? AND island_id = ?"
+        ).bind(x, y, JSON.stringify({ rot, h }), objId, island.id).run();
+        return json({ ok: true, rot, h });
       }
       if (method === "DELETE") {
         await env.DB.prepare("DELETE FROM island_objects WHERE id = ? AND island_id = ?").bind(objId, island.id).run();

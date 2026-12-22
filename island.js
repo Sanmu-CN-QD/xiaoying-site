@@ -168,10 +168,10 @@ function bindDrag(el, obj) {
       const nx = obj._x != null ? obj._x : obj.x;
       const ny = obj._y != null ? obj._y : obj.y;
       obj.x = nx; obj.y = ny;
-      await api("/api/island/objects/" + encodeURIComponent(obj.id), {
-        method: "PATCH",
-        body: { x: nx, y: ny },
-      });
+      const body = { x: nx, y: ny };
+      if (obj.rot != null) body.rot = obj.rot;
+      if (obj.h != null) body.h = obj.h;
+      await api("/api/island/objects/" + encodeURIComponent(obj.id), { method: "PATCH", body });
     } else if (confirm("要把「" + nameOf(obj.item_key) + "」从岛上移除吗？")) {
       const r = await api("/api/island/objects/" + encodeURIComponent(obj.id), { method: "DELETE" });
       if (r.ok) {
