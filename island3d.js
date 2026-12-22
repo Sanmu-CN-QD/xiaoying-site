@@ -2101,12 +2101,18 @@
     while (o && !o.userData.prop) o = o.parent;
     return o ? o.userData.prop : null;
   }
-  function pointerOnGround(clientX, clientY) {
+  /* 屏幕点 → 地面平面交点（不夹半径，供树/房子/池塘按岛屿真实轮廓限位） */
+  function pointerOnPlane(clientX, clientY) {
     updateNdc(clientX, clientY);
     raycaster.setFromCamera(ndc, camera);
     const out = new THREE.Vector3();
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(GROUND_Y + 0.05));
     if (!raycaster.ray.intersectPlane(plane, out)) return null;
+    return out;
+  }
+  function pointerOnGround(clientX, clientY) {
+    const out = pointerOnPlane(clientX, clientY);
+    if (!out) return null;
     const len = Math.hypot(out.x, out.z);
     if (len > R) { out.x *= R / len; out.z *= R / len; }
     return out;
@@ -2161,11 +2167,14 @@
         if (pmove.mod) {
           pr.rot = pmove.rot0 + dx * 0.012;
         } else if (pmove.moved) {
-          const p = pointerOnGround(e.clientX, e.clientY);
+          const p = pointerOnPlane(e.clientX, e.clientY);
           if (p) {
             let nx = p.x, nz = p.z;
             const len = Math.hypot(nx, nz);
-            const lim = pr.kind === "pond" ? R * 0.72 : R * 0.93;
+            /* 树与房子可摆到岛屿轮廓边缘（按轮廓半径限位，而不是固定 R） */
+            const a = Math.atan2(nz, nx);
+            const lim = pr.kind === "pond" ? R * 0.72
+              : edgeRadius(a) * (pr.kind === "house" ? 0.87 : 0.91);
             if (len > lim) { nx *= lim / len; nz *= lim / len; }
             if (pr.kind === "pond") {
               nx = clamp(nx, -R * 0.55, R * 0.25);
