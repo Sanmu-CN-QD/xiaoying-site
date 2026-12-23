@@ -104,6 +104,18 @@
               </g>
             </svg>
             <div id="objectsLayer"></div>
+            <div class="island-bounds" id="boundsPanel" hidden>
+              <div class="island-bounds-row">
+                <label for="boundTree">树的边界</label>
+                <input type="range" id="boundTree" min="0.30" max="1" step="0.01" value="0.91" />
+                <span id="boundTreeVal">0.91</span>
+              </div>
+              <div class="island-bounds-row">
+                <label for="boundHouse">房子边界</label>
+                <input type="range" id="boundHouse" min="0.30" max="1" step="0.01" value="0.87" />
+                <span id="boundHouseVal">0.87</span>
+              </div>
+            </div>
             <div class="island-hint">拖动空白处旋转视角 · 滚轮缩放 · 拖动物件换位置 · 按住 Shift 拖动＝旋转（配饰可上下悬空）· 点一下可以移除</div>
           </div>
           <p style="color: var(--muted); font-size: 12px; margin: 10px 0 0;">

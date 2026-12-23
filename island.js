@@ -419,6 +419,7 @@ function bindMemory() {
         state.objects = state.objects.filter((o) => o.id !== id);
       },
     });
+    bindBounds();
   }
   renderHead();
   renderTabs();
@@ -449,4 +450,40 @@ function bindReport() {
       toast(r.error || "提交失败，稍后再试");
     }
   });
+}
+
+/* ---------- 树/房子 可摆边界比例滑块 ---------- */
+function bindBounds() {
+  const panel = $1("#boundsPanel");
+  if (!panel || !window.Island3D || !window.Island3D.ready) return;
+  const KEY = "xiaoying_island_bounds_v1";
+  const saved = (() => {
+    try { return JSON.parse(localStorage.getItem(KEY) || "null") || {}; } catch (e) { return {}; }
+  })();
+  const cur = window.Island3D.getPropBounds ? window.Island3D.getPropBounds() : { tree: 0.91, house: 0.87 };
+  if (Object.keys(saved).length && window.Island3D.setPropBounds) {
+    window.Island3D.setPropBounds({ tree: saved.tree, house: saved.house });
+  }
+  const pair = [
+    ["#boundTree", "#boundTreeVal", "tree"],
+    ["#boundHouse", "#boundHouseVal", "house"],
+  ];
+  pair.forEach(([id, vid, key]) => {
+    const inp = $1(id), out = $1(vid);
+    if (!inp) return;
+    if (inp.parentElement) inp.parentElement.style.display = "";
+    inp.value = String(cur[key] != null ? cur[key] : inp.value);
+    if (out) out.textContent = Number(inp.value).toFixed(2);
+    inp.addEventListener("input", () => {
+      const v = Math.max(0.05, Math.min(1, Number(inp.value) || 0.9));
+      if (out) out.textContent = v.toFixed(2);
+      if (window.Island3D.setPropBounds) window.Island3D.setPropBounds({ [key]: v });
+      try {
+        const now = JSON.parse(localStorage.getItem(KEY) || "{}") || {};
+        now[key] = v;
+        localStorage.setItem(KEY, JSON.stringify(now));
+      } catch (e) {}
+    });
+  });
+  panel.hidden = false;
 }
