@@ -8,6 +8,12 @@
   const GROUND_Y = 0;
   const SUN_DIR = new THREE.Vector3(-0.42, 0.62, 0.66).normalize();
   const POND = { x: -3.28, z: -0.10, rx: 1.74, rz: 1.42 };
+  /* 道具可摆放范围（岛屿轮廓半径的比例）：可用 init 的 propBounds 或 setPropBounds 覆盖 */
+  const PROP_BOUNDS = { tree: 0.91, house: 0.87, pond: 0.72 };
+  function propBound(kind) {
+    const v = Number(PROP_BOUNDS[kind]);
+    return Number.isFinite(v) ? Math.max(0.05, Math.min(1.0, v)) : 0.9;
+  }
 
   let renderer, scene, camera, clock, canvas, stageEl;
   let islandRoot, objectsRoot, cloudGroup, skyMesh, sunLight;
@@ -2173,8 +2179,8 @@
             const len = Math.hypot(nx, nz);
             /* 树与房子可摆到岛屿轮廓边缘（按轮廓半径限位，而不是固定 R） */
             const a = Math.atan2(nz, nx);
-            const lim = pr.kind === "pond" ? R * 0.72
-              : edgeRadius(a) * (pr.kind === "house" ? 0.87 : 0.91);
+            const lim = pr.kind === "pond" ? R * propBound("pond")
+              : edgeRadius(a) * propBound(pr.kind);
             if (len > lim) { nx *= lim / len; nz *= lim / len; }
             if (pr.kind === "pond") {
               nx = clamp(nx, -R * 0.55, R * 0.25);
@@ -2315,11 +2321,30 @@
     get sprites() { return sprites; },
     get props() { return props; },
 
+    /* 树/房子/池塘的边界比例（0.05–1.0，相对岛屿轮廓半径）：可在任意时刻调整，立即生效 */
+    setPropBounds(b) {
+      if (!b || typeof b !== "object") return Object.assign({}, PROP_BOUNDS);
+      ["tree", "house", "pond"].forEach((k) => {
+        const v = Number(b[k]);
+        if (Number.isFinite(v)) PROP_BOUNDS[k] = Math.max(0.05, Math.min(1.0, v));
+      });
+      return Object.assign({}, PROP_BOUNDS);
+    },
+    getPropBounds() { return Object.assign({}, PROP_BOUNDS); },
+
     init(stage, options) {
       if (this.ready) return true;
       try {
         stageEl = stage;
         opts = options || {};
+        if (opts.propBounds) this.setPropBounds(opts.propBounds);
+        /* 调试/调参：?tb=树比例&hb=房比例&pb=池比例 覆盖边界比例 */
+        const qB = {};
+        [["tb", "tree"], ["hb", "house"], ["pb", "pond"]].forEach((kv) => {
+          const m = new RegExp("[?&]" + kv[0] + "=([0-9.]+)").exec(location.search);
+          if (m) qB[kv[1]] = Number(m[1]);
+        });
+        if (Object.keys(qB).length) this.setPropBounds(qB);
         canvas = document.getElementById("islandCanvas");
         if (!canvas) return false;
 
