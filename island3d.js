@@ -12,6 +12,7 @@
   const PROP_BOUNDS = { tree: 0.91, house: 0.87, pond: 0.72 };
   /* 房子/树的大小倍率（1 = 默认大小）：可用 setPropScale 调整，立即生效 */
   const PROP_SCALE = { tree: 1.0, house: 1.0 };
+  const PROP_SCALE_SEEN = {};
   function propScale(kind) {
     const v = Number(PROP_SCALE[kind]);
     return Number.isFinite(v) ? Math.max(0.3, Math.min(2.2, v)) : 1.0;
@@ -38,6 +39,9 @@
   let raycaster, ndc;
   let camTheta = -1.18, camPhi = 1.34, camDist = 22.5;
   let drag = null, rotating = null, pmove = null;
+  /* 当前选中的道具（点一下树/房子选中，用于单独调大小） */
+  const SEL_MIN = 0.3, SEL_MAX = 2.2;
+  let selProp = null, selRing = null;
   let opts = {};
   let animId = 0, lastFrame = 0, fallbackTimer = 0;
 
@@ -2016,7 +2020,8 @@
           if (Number.isFinite(a.rot)) pr.rot = a.rot;
           if (Number.isFinite(a.s) && (pr.kind === "tree" || pr.kind === "house")) {
             pr.scale = Math.max(0.3, Math.min(2.2, a.s));
-            PROP_SCALE[pr.kind] = pr.scale;
+            /* 面板"整体大小"回填取该类首个已存档件的值（单件各不相同则显示首个） */
+            if (!PROP_SCALE_SEEN[pr.kind]) { PROP_SCALE_SEEN[pr.kind] = 1; PROP_SCALE[pr.kind] = pr.scale; }
           }
           applyProp(pr);
         }
@@ -2024,6 +2029,51 @@
     } catch (e) {}
   }
   function normDeg(d) { d = d % 360; if (d < 0) d += 360; return d; }
+
+  /* 选中高亮：脚下一圈淡金色光环（仅本地显示，不参与拾取） */
+  function ensureSelRing() {
+    if (selRing) return selRing;
+    const g = new THREE.RingGeometry(0.86, 1.0, 56);
+    const m = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9,
+      side: THREE.DoubleSide, depthWrite: false, depthTest: false });
+    selRing = new THREE.Mesh(g, m);
+    selRing.rotation.x = -Math.PI / 2;
+    selRing.renderOrder = 999;
+    selRing.visible = false;
+    if (islandRoot) islandRoot.add(selRing);
+    return selRing;
+  }
+  function ringRadius(pr) {
+    return (pr.kind === "house" ? 1.02 : 0.78) * (Number(pr.scale) || 1) * (pr.baseScale || 1);
+  }
+  function placeSelRing() {
+    if (!selRing || !selProp) return;
+    selRing.position.set(selProp.x, groundH(selProp.x, selProp.z) + 0.09, selProp.z);
+    const r0 = ringRadius(selProp);
+    selRing.scale.set(r0, r0, 1);
+  }
+  function emitSelect() {
+    if (opts && typeof opts.onSelect === "function") {
+      opts.onSelect(selProp ? { kind: selProp.kind, scale: Number(selProp.scale) || 1 } : null);
+    }
+  }
+  function selectProp(pr) {
+    if (pr && pr.fixed) pr = null;
+    selProp = pr || null;
+    const ring = ensureSelRing();
+    ring.visible = !!selProp;
+    if (selProp) placeSelRing();
+    emitSelect();
+  }
+  function setSelectedScale(v) {
+    if (!selProp) return null;
+    const s = Math.max(SEL_MIN, Math.min(SEL_MAX, Number(v) || 1));
+    selProp.scale = s;
+    applyProp(selProp);
+    if (selRing && selRing.visible) placeSelRing();
+    saveProps();
+    return s;
+  }
 
   function addSprite(obj) {
     const pos = pctToWorld(obj.x, obj.y);
@@ -2146,6 +2196,7 @@
       const mod = e.shiftKey || e.altKey || e.button === 2;
       const id = pickSprite(e.clientX, e.clientY);
       if (id) {
+        if (selProp) selectProp(null);
         drag = { id, moved: false, startX: e.clientX, startY: e.clientY, mod: mod, rot0: 0, h0: 0 };
         const rec = sprites.get(id);
         if (rec) { drag.rot0 = Number(rec.obj.rot) || 0; drag.h0 = Number(rec.obj.h) || 0; }
@@ -2159,7 +2210,7 @@
                   anchor: new THREE.Vector3(pr.x, pr.kind === "pond" ? 0 : pr.gy, pr.z) };
         canvas.style.cursor = "grabbing";
       } else {
-        rotating = { theta: camTheta, phi: camPhi, x: e.clientX, y: e.clientY };
+        rotating = { theta: camTheta, phi: camPhi, x: e.clientX, y: e.clientY, moved: false };
       }
     });
 
@@ -2214,6 +2265,7 @@
       if (rotating) {
         const dx = e.clientX - rotating.x;
         const dy = e.clientY - rotating.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) rotating.moved = true;
         camTheta = rotating.theta - dx * 0.006;
         camPhi = Math.max(0.55, Math.min(1.5, rotating.phi - dy * 0.005));
         updateCamera();
@@ -2225,6 +2277,7 @@
         const m = pmove; pmove = null;
         canvas.style.cursor = "grab";
         if (m.moved) saveProps();
+        else selectProp(selProp === m.pr ? null : m.pr);
         return;
       }
       if (drag) {
@@ -2264,7 +2317,7 @@
         }
         return;
       }
-      if (rotating) rotating = null;
+      if (rotating) { if (!rotating.moved) selectProp(null); rotating = null; }
     };
 
     canvas.addEventListener("pointerup", finish);
@@ -2300,6 +2353,10 @@
     }
     if (cloudGroup) cloudGroup.rotation.y = t * 0.008;
     if (islandRoot) islandRoot.position.y = Math.sin(t * 0.5) * 0.16;
+    if (selRing && selRing.visible && selProp) {
+      placeSelRing();
+      selRing.material.opacity = 0.62 + 0.30 * Math.sin(t * 3.0);
+    }
     for (let i = 0; i < floaters.length; i++) {
       const f = floaters[i];
       f.position.y = f.userData.baseY + Math.sin(t * 0.6 + f.userData.ph) * 0.32;
@@ -2361,9 +2418,22 @@
         }
       });
       saveProps();
+      if (selProp) emitSelect();
       return Object.assign({}, PROP_SCALE);
     },
     getPropScale() { return Object.assign({}, PROP_SCALE); },
+
+    /* 选中的单个道具：查看 / 单独调大小 / 取消选中 */
+    getSelected() {
+      return selProp ? { kind: selProp.kind, scale: Number(selProp.scale) || 1, x: selProp.x, z: selProp.z } : null;
+    },
+    setSelectedScale(v) { return setSelectedScale(v); },
+    clearSelection() { selectProp(null); },
+    selectAt(clientX, clientY) {
+      const pr = pickProp(clientX, clientY);
+      selectProp(pr);
+      return pr ? { kind: pr.kind, scale: Number(pr.scale) || 1 } : null;
+    },
 
     init(stage, options) {
       if (this.ready) return true;

@@ -418,6 +418,9 @@ function bindMemory() {
       onRemoved(id) {
         state.objects = state.objects.filter((o) => o.id !== id);
       },
+      onSelect(sel) {
+        showSelRow(sel);
+      },
     });
     bindBounds();
   }
@@ -487,6 +490,32 @@ function bindBounds() {
   });
   panel.hidden = false;
   bindPropScale();
+  bindSelScale();
+}
+
+/* ---------- 选中单个树/房子后调大小 ---------- */
+function showSelRow(sel) {
+  const row = $1("#selRow");
+  if (!row) return;
+  if (!sel) { row.hidden = true; return; }
+  row.hidden = false;
+  const lab = $1("#selLabel");
+  if (lab) lab.textContent = sel.kind === "house" ? "所选房子" : "所选树";
+  const inp = $1("#scaleSel"), out = $1("#scaleSelVal");
+  if (inp) inp.value = String(sel.scale != null ? sel.scale : 1);
+  if (out) out.textContent = Number(inp ? inp.value : 1).toFixed(2);
+}
+
+function bindSelScale() {
+  const inp = $1("#scaleSel"), out = $1("#scaleSelVal");
+  if (!inp) return;
+  inp.addEventListener("input", () => {
+    const v = Math.max(0.3, Math.min(2.2, Number(inp.value) || 1));
+    if (out) out.textContent = v.toFixed(2);
+    const sel = window.Island3D.getSelected && window.Island3D.getSelected();
+    if (sel && window.Island3D.setSelectedScale) window.Island3D.setSelectedScale(v);
+    else if (window.Island3D.setPropScale) window.Island3D.setPropScale({ [sel ? sel.kind : "house"]: v });
+  });
 }
 
 /* ---------- 房子/树 的大小倍率滑块 ---------- */

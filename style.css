@@ -318,6 +318,10 @@ a { color: inherit; text-decoration: none; }
   cursor: pointer;
 }
 .island-bounds-row span { min-width: 30px; text-align: right; opacity: 0.9; font-variant-numeric: tabular-nums; }
+/* hidden 属性优先于上面的 display:flex，否则未选中/未就绪时面板仍会显示 */
+.island-bounds[hidden], .island-bounds-row[hidden] { display: none; }
+.island-bounds-sel { border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 6px; margin-top: 2px; }
+.island-bounds-sel label { color: #ffd982; opacity: 1; }
 
 .island-object {
   position: absolute;
