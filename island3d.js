@@ -10,6 +10,12 @@
   const POND = { x: -3.28, z: -0.10, rx: 1.74, rz: 1.42 };
   /* 道具可摆放范围（岛屿轮廓半径的比例）：可用 init 的 propBounds 或 setPropBounds 覆盖 */
   const PROP_BOUNDS = { tree: 0.91, house: 0.87, pond: 0.72 };
+  /* 房子/树的大小倍率（1 = 默认大小）：可用 setPropScale 调整，立即生效 */
+  const PROP_SCALE = { tree: 1.0, house: 1.0 };
+  function propScale(kind) {
+    const v = Number(PROP_SCALE[kind]);
+    return Number.isFinite(v) ? Math.max(0.3, Math.min(2.2, v)) : 1.0;
+  }
   function propBound(kind) {
     const v = Number(PROP_BOUNDS[kind]);
     return Number.isFinite(v) ? Math.max(0.05, Math.min(1.0, v)) : 0.9;
@@ -1976,7 +1982,8 @@
   const FIXED_PROP = { pond: true };
   function addProp(kind, root, x, z, rot, yOff) {
     const pr = { kind, root, x, z, rot: rot || 0, yOff: yOff || 0, gy: root.position.y,
-      fixed: !!FIXED_PROP[kind], def: { x, z, rot: rot || 0 } };
+      fixed: !!FIXED_PROP[kind], def: { x, z, rot: rot || 0 },
+      baseScale: root.scale.x || 1, scale: propScale(kind) };
     root.userData.prop = pr;
     props.push(pr);
     return pr;
@@ -1986,10 +1993,14 @@
     pr.root.position.z = pr.z;
     pr.root.position.y = pr.kind === "pond" ? pr.gy : groundH(pr.x, pr.z) + pr.yOff;
     pr.root.rotation.y = pr.rot;
+    if (pr.kind === "tree" || pr.kind === "house") {
+      const k = (Number.isFinite(pr.scale) ? pr.scale : 1) * (pr.baseScale || 1);
+      pr.root.scale.setScalar(k);
+    }
   }
   function saveProps() {
     try {
-      const arr = props.map((p) => (p.fixed ? null : { x: p.x, z: p.z, rot: p.rot }));
+      const arr = props.map((p) => (p.fixed ? null : { x: p.x, z: p.z, rot: p.rot, s: p.scale }));
       localStorage.setItem(PROP_KEY, JSON.stringify(arr));
     } catch (e) {}
   }
@@ -2003,6 +2014,10 @@
         if (Number.isFinite(a.x) && Number.isFinite(a.z)) {
           pr.x = a.x; pr.z = a.z;
           if (Number.isFinite(a.rot)) pr.rot = a.rot;
+          if (Number.isFinite(a.s) && (pr.kind === "tree" || pr.kind === "house")) {
+            pr.scale = Math.max(0.3, Math.min(2.2, a.s));
+            PROP_SCALE[pr.kind] = pr.scale;
+          }
           applyProp(pr);
         }
       });
@@ -2331,6 +2346,24 @@
       return Object.assign({}, PROP_BOUNDS);
     },
     getPropBounds() { return Object.assign({}, PROP_BOUNDS); },
+
+    /* 房子/树的大小倍率（0.3–2.2，1 = 默认大小）：立即生效并记住到本地摆放存档 */
+    setPropScale(sc) {
+      if (!sc || typeof sc !== "object") return Object.assign({}, PROP_SCALE);
+      ["tree", "house"].forEach((k) => {
+        const v = Number(sc[k]);
+        if (Number.isFinite(v)) PROP_SCALE[k] = Math.max(0.3, Math.min(2.2, v));
+      });
+      props.forEach((pr) => {
+        if (pr.kind === "tree" || pr.kind === "house") {
+          pr.scale = propScale(pr.kind);
+          applyProp(pr);
+        }
+      });
+      saveProps();
+      return Object.assign({}, PROP_SCALE);
+    },
+    getPropScale() { return Object.assign({}, PROP_SCALE); },
 
     init(stage, options) {
       if (this.ready) return true;

@@ -486,4 +486,25 @@ function bindBounds() {
     });
   });
   panel.hidden = false;
+  bindPropScale();
+}
+
+/* ---------- 房子/树 的大小倍率滑块 ---------- */
+function bindPropScale() {
+  const pairs = [
+    ["#scaleHouse", "#scaleHouseVal", "house"],
+    ["#scaleTree", "#scaleTreeVal", "tree"],
+  ];
+  pairs.forEach(([id, vid, key]) => {
+    const inp = $1(id), out = $1(vid);
+    if (!inp) return;
+    const cur = window.Island3D.getPropScale ? window.Island3D.getPropScale() : { tree: 1, house: 1 };
+    inp.value = String(cur[key] != null ? cur[key] : 1);
+    if (out) out.textContent = Number(inp.value).toFixed(2);
+    inp.addEventListener("input", () => {
+      const v = Math.max(0.3, Math.min(2.2, Number(inp.value) || 1));
+      if (out) out.textContent = v.toFixed(2);
+      if (window.Island3D.setPropScale) window.Island3D.setPropScale({ [key]: v });
+    });
+  });
 }
