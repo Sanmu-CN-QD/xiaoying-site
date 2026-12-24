@@ -24,11 +24,23 @@ window.api = async function (path, opts = {}) {
   }
   try {
     const r = await fetch(path, init);
-    const data = await r.json().catch(() => ({}));
+    const text = await r.text().catch(() => "");
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
+    /* 后端没返回 JSON（例如静态镜像站 405、网关错误页）时给出可读原因，而不是静默丢成 {} */
+    if ((!data || typeof data !== "object") || (!data.error && !data.ok && r.status >= 400)) {
+      data = (data && typeof data === "object") ? data : {};
+      if (!data.error) {
+        data.error = window.__isMirror
+          ? "这是预览镜像站，摆放和保存请到「念屿完整版」"
+          : "服务暂时不可用（" + r.status + "），请稍后再试";
+        data._retryable = r.status === 0 || r.status >= 500;
+      }
+    }
     data._status = r.status;
     return data;
   } catch (e) {
-    return { _status: 0, error: "网络异常，请稍后再试" };
+    return { _status: 0, error: "网络异常，请稍后再试", _retryable: true };
   }
 };
 
@@ -71,6 +83,7 @@ window.me = async function () {
   const FULL = "https://xiaoying-site-git.pages.dev";
   const isMirror = /\.github\.io$/i.test(location.hostname) || location.protocol === "file:";
   if (!isMirror) return;
+  window.__isMirror = true;
 
   window.__fixMirrorLinks = function () {
     document.querySelectorAll("a[href]").forEach((a) => {

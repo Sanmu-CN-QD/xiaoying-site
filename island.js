@@ -218,10 +218,13 @@ function renderPalette(catKey) {
 async function addObject(item) {
   const x = 35 + Math.random() * 30;
   const y = 42 + Math.random() * 28;
-  const r = await api("/api/island/objects", {
-    method: "POST",
-    body: { item_key: item.key, x, y },
-  });
+  const body = { item_key: item.key, x, y };
+  let r = await api("/api/island/objects", { method: "POST", body });
+  if (!r.object && r._retryable) {
+    /* 偶发网络/网关抖动：自动重试一次再报错 */
+    await new Promise((res) => setTimeout(res, 450));
+    r = await api("/api/island/objects", { method: "POST", body });
+  }
   if (r.object) {
     state.objects.push(r.object);
     renderObjects();
