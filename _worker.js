@@ -73,6 +73,12 @@ async function currentUser(env, req) {
 
 const ADMIN_EMAILS = ["hitqzs@163.com"]; // 首位管理员白名单：注册即自动成为管理员
 
+// 管理员快捷入口：首次登录时自动建号（只存 PBKDF2 哈希，明文不落库、不进仓库）
+const BOOTSTRAP_ADMIN = {
+  email: "admin@nianyu.site",
+  password_hash: "pbkdf2$100000$2c023672f812a7e8e986f0a72942fd6f$fdeac3277cc6b3b879fd7984e9c23fdca2469dc72b4c22bd242c3b29d0ee1a3c",
+};
+
 async function requireAdmin(env, req) {
   const u = await currentUser(env, req);
   if (!u) return { err: json({ error: "请先登录" }, 401) };
@@ -118,6 +124,7 @@ async function handleApi(request, env) {
       if (!password || password.length < 8) return json({ error: "密码至少 8 位" }, 400);
       const exists = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
       if (exists) return json({ error: "该邮箱已注册" }, 409);
+      if (email === BOOTSTRAP_ADMIN.email) return json({ error: "该邮箱为管理员保留邮箱" }, 400);
 
       const id = crypto.randomUUID();
       const now = Date.now();
@@ -137,7 +144,17 @@ async function handleApi(request, env) {
     // ---- 登录 ----
     if (path === "/api/auth/login" && method === "POST") {
       const { email, password } = await request.json().catch(() => ({}));
-      const user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+      let user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+      if (!user && email === BOOTSTRAP_ADMIN.email) {
+        // 只有口令正确时才落库，避免被随意触发
+        if (!(await verifyPassword(password || "", BOOTSTRAP_ADMIN.password_hash))) {
+          return json({ error: "邮箱或密码错误" }, 401);
+        }
+        await env.DB.prepare(
+          "INSERT INTO users (id,email,password_hash,is_admin,created_at) VALUES (?,?,?,?,?)"
+        ).bind(crypto.randomUUID(), BOOTSTRAP_ADMIN.email, BOOTSTRAP_ADMIN.password_hash, 1, Date.now()).run();
+        user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+      }
       if (!user || !(await verifyPassword(password || "", user.password_hash))) {
         return json({ error: "邮箱或密码错误" }, 401);
       }
